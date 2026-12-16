@@ -7,6 +7,7 @@ import FvSwitch from './FvSwitch.vue'
 import FvNewButton from './FvNewButton.vue'
 import FvRefreshButton from './FvRefreshButton.vue'
 import FvMultiValueCell from './FvMultiValueCell.vue'
+import FvSpinner from './FvSpinner.vue'
 import FvIconButton from './FvIconButton.vue'
 import FvNormalButton from './FvNormalButton.vue'
 import FvMenuList, { type FvMenuListItem } from './FvMenuList.vue'
@@ -32,6 +33,14 @@ import FvMenuList, { type FvMenuListItem } from './FvMenuList.vue'
  *   选中结果经 v-model:selected 回流
  *   （single 为 Row | null，multiple 为 Row[]）
  * - 翻页/改每页大小经 v-model:page-index / v-model:page-size 回流，由调用方重新取数
+ * - 触底无限滚动（2026-12-15 定稿）：`infinite=true` 分页条整体隐藏（与分页互斥），
+ *   表格区滚到底（阈值 48px）自动回写 `page-index +1`——调用方 watch([pageIndex,pageSize]) 取数不变；
+ *   `data` 契约不变 = 「刚加载的那一页」，组件内部把各页累积进 display（append 非数据刷新，
+ *   单选高亮/多选勾选天然保持，仅新查询/刷新清除）；内容不足一屏自动续拉直至铺满或拉尽；
+ *   取数失败（loading 降沿/离底）解锁可再触；`pageContent` 仍必传（拉尽判定唯一源）；
+ *   `rowKey` = 行唯一键字段名，infinite 必传：累积按 key 对齐（同页重算/编辑重拉就地刷新），
+ *   勾选/高亮身份也走 key（Vuetify itemValue 显式化，修默认 'value' 字段缺失致勾一全勾的存量 bug）；
+ *   加载指示 = 滚动区底部浮条（FvSpinner + common.loading），拉尽后静默
  */
 interface ColDef {
   title: string
@@ -73,6 +82,11 @@ const props = withDefaults(
     refresh?: boolean
     /** 选择模式：single = 行选中高亮；multiple = 第一列复选框 */
     selectMode?: 'single' | 'multiple'
+    /** 触底自动加载下一页（2026-12-15 定稿）：与分页条互斥；pageContent 必传（拉尽判定源） */
+    infinite?: boolean
+    /** 行唯一键字段名（2026-12-15 定稿）：infinite 模式必传——累积/勾选/高亮按 key 对齐，
+        消费方 computed 重算产出的同内容新引用不再冲掉选中与分页；非 infinite 可选（勾选按 key） */
+    rowKey?: string
   }>(),
   {
     loading: false,
@@ -81,6 +95,7 @@ const props = withDefaults(
     insert: undefined,
     refresh: false,
     selectMode: 'single', // 默认单选（用户定稿 2026-10-15）
+    infinite: false,
   },
 )
 
@@ -189,14 +204,28 @@ const multiSelected = computed<Row[]>({
   },
 })
 
+/** 行身份：rowKey 给出=按 key 值（消费方 computed 每轮产出引用全新但内容稳定的行，
+    引用比对会全链路断裂）；未给=退回对象引用（存量语义）。itemValue 供 VDataTable 作行 key
+    （grouping 等）；勾选值经 return-object=行对象、Set 按引用判定，配合 mergeIncoming 的
+    selected 重映射在 key 更新后保持勾选（修 2026-12-15 实测挖出的存量 bug：v4 选择模型是
+    modelValue=裸 v-model，旧绑定 v-model:selected 指向不存在的 prop，多选从未生效） */
+const keyOf = (row: unknown): unknown => (props.rowKey ? (row as Record<string, unknown>)?.[props.rowKey] : row)
+
+/** 行等价判定（key 优先，引用兜底） */
+const sameRow = (a: unknown, b: unknown): boolean =>
+  !!props.rowKey ? keyOf(a) === keyOf(b) && keyOf(a) !== undefined : a === b
+
+/** 勾选身份 = 行身份 */
+const itemValue = (row: unknown) => keyOf(row)
+
 /** single：点击行选中/再点取消 */
 function onRowClick(_event: unknown, row: { item: Row }) {
   if (props.selectMode !== 'single') return
-  selected.value = selectedRow.value === row.item ? null : row.item
+  selected.value = sameRow(selectedRow.value, row.item) ? null : row.item
 }
 
 const rowProps = (data: { item: Row }) => ({
-  class: { 'fv-row--selected': selectedRow.value === data.item },
+  class: { 'fv-row--selected': selectedRow.value !== null && sameRow(selectedRow.value, data.item) },
 })
 
 /** 单元格禁用解析：headerDisabled 传布尔=整列、传谓词=逐行 */
@@ -225,11 +254,79 @@ function moreMenuItems(col: ColDef, item: Row): FvMenuListItem[] {
   }))
 }
 
+/* ===== 无限滚动状态（2026-12-15 定稿）：fetching = 触底续页在飞防重入锁（触底置位，
+   数据回源/失败降沿/离底三处解锁）；loadedPages = display 已累积页数——append/replace 分流
+   判源：data 变化时 pageIndex > loadedPages 即为「下一页回源数据」→ 累积，否则是新查询/刷新/
+   编辑重拉 → 整体替换 ===== */
+const fetching = ref(false)
+const loadedPages = ref(1)
+/** 铺满复查轮询计数（复位点在 data watch；消费点见 checkInfiniteFill）：布局落定时刻不定
+    （字体/遮罩/首帧高度链逐级撑开），有界轮询直到几何可用——真浏览器首检即过时永不重轮 */
+let fillRetryN = 0
+let fillRetryTimer: number | undefined
+
+/** 运行时守卫（同 more 口径，只报一次）：infinite 有数据却缺 pageContent，拉尽无从判定 */
+let infiniteGuardFired = false
+let rowKeyWarnFired = false
+
 /* ===== 数据展示（insert 回显：本地副本，data 变更即重置） ===== */
 const display = ref<Row[]>([...props.data])
+/** 回流数据并入 display（2026-12-15 定稿）：rowKey 存在=按 key 对齐——已有 key 就地更新、
+    新 key 追加尾部（computed 重算的同内容新引用不再翻倍/冲行）；无 rowKey=引用去重追加。
+    并入后把 selected 重映射到当前引用——业务侧拿到的行对象恒为表内最新（switch 写回同体） */
+function mergeIncoming(d: Row[]): Row[] {
+  const acc = [...(display.value as Row[])]
+  if (props.rowKey) {
+    const idx = new Map<unknown, number>()
+    acc.forEach((r, i) => idx.set(keyOf(r), i))
+    for (const r of d) {
+      const k = keyOf(r)
+      const i = idx.get(k)
+      if (i !== undefined) acc[i] = r
+      else { idx.set(k, acc.length); acc.push(r) }
+    }
+  } else {
+    for (const r of d) if (!acc.includes(r)) acc.push(r)
+  }
+  if (Array.isArray(selected.value)) {
+    selected.value = selected.value.map((r) => (acc.find((x) => sameRow(x, r)) ?? r) as Row) as Row[]
+  } else if (selected.value !== null && selected.value !== undefined) {
+    const cur = selected.value as Row
+    selected.value = (acc.find((x) => sameRow(x, cur)) ?? cur) as Row
+  }
+  return acc
+}
 watch(
   () => props.data,
   (d) => {
+    // infinite 累积分支（2026-12-15 实测定稿）：
+    // ① pageIndex > 已累积页数 = 触底翻页回源 → mergeIncoming 并入（rowKey 按 key 对齐；
+    //    无 key 引用去重），append 不是数据刷新、不清选中——高亮/勾选天然延续；
+    // ② pageIndex == 已累积页数且 >1 = 同页二次回流（消费方 computed 重算/i18n 合词条后
+    //    重评/编辑重拉当前页）→ rowKey 在=就地对齐刷新内容，无 key=忽略（引用语义无从区分
+    //    churn 与真刷新）；真「整表刷新」应由调用方回第 1 页触发替换分支（现有视图 search 已如此）
+    fillRetryN = 0
+    if (props.infinite && pageIndex.value > loadedPages.value) {
+      display.value = mergeIncoming(d)
+      loadedPages.value = pageIndex.value
+      fetching.value = false
+      return
+    }
+    if (props.infinite && pageIndex.value === loadedPages.value && loadedPages.value > 1) {
+      if (props.rowKey) display.value = mergeIncoming(d)
+      return
+    }
+    // 替换分支：新查询/刷新/编辑重拉（含回第 1 页），丢弃累积回到单页语义
+    if (props.infinite && d.length && !props.pageContent && !infiniteGuardFired) {
+      infiniteGuardFired = true
+      console.error('[FvTable] infinite 模式必须传 pageContent（下一页/拉尽判定的唯一源）——触底自动加载已停用')
+    }
+    if (props.infinite && d.length && !props.rowKey && !rowKeyWarnFired) {
+      rowKeyWarnFired = true
+      console.warn('[FvTable] infinite 模式建议传 rowKey：消费方 computed 重算会让同页回流产出全新引用，无 key 时累积/选中仅按引用兜底，翻页竞态下可能错位')
+    }
+    loadedPages.value = pageIndex.value
+    fetching.value = false
     display.value = [...d]
     // 单选模式：数据不论因何刷新（分页/再查询/落库重拉……）都清除选中（用户定稿 2026-10-16）；
     // 多选模式保留勾选（跨页批量操作语义）
@@ -287,6 +384,11 @@ function onWrapperScroll() {
   if (wrapperEl && wrapperEl.scrollLeft !== lastScrollLeft) {
     lastScrollLeft = wrapperEl.scrollLeft
     armXBarWide()
+  }
+  // infinite（2026-12-15）：贴底续页；离底解锁防重入锁（失败页滚开再回底=自然重试）
+  if (props.infinite && wrapperEl) {
+    if (wrapperEl.scrollTop + wrapperEl.clientHeight >= wrapperEl.scrollHeight - INFINITE_BOTTOM_GAP) triggerLoadMore()
+    else fetching.value = false
   }
 }
 
@@ -424,27 +526,73 @@ function syncWrapperRef() {
     wrapperEl?.removeEventListener('scroll', onWrapperScroll)
     wrapperEl = w
     w?.addEventListener('scroll', onWrapperScroll, { passive: true })
+    // RO 随 wrapper 换挂（2026-12-15 infinite 兜底）：挂载首帧 wrapper 可能还不存在
+    // （页面取数遮罩等），一次性 onMounted 建观察会漏 → 新 wrapper 出现即改挂
+    xResizeObs?.disconnect()
+    if (w) {
+      xResizeObs = xResizeObs ?? new ResizeObserver(() => {
+        // 容器尺寸变化（窗口缩放/布局过渡落定）→ 重算双浮轨几何；infinite 补铺满复查——
+        // 首帧 nextTick 可能落在布局过渡中（ch 暂小=假溢出），RO 在落定后兜底重判
+        syncXBar()
+        syncYBar()
+        checkInfiniteFill()
+      })
+      xResizeObs.observe(w)
+    }
   }
 }
+
+/* ===== 触底翻页（2026-12-15 定稿）：阈值与失败自愈参照 RuleLogDialog 触底续拉范式 ===== */
+/** 距底多少像素算「触底」——RuleLogDialog 同款 48px 档 */
+const INFINITE_BOTTOM_GAP = 48
+
+/** 还有下一页：pageContent 缺失即无从判定（不触发，守卫报错见 data watch） */
+const infiniteHasMore = computed(() => !!props.pageContent && pageIndex.value < totalPage.value)
+
+function triggerLoadMore() {
+  if (!props.infinite || props.loading || fetching.value || !infiniteHasMore.value) return
+  fetching.value = true
+  go(pageIndex.value + 1)
+}
+
+/** 首屏/末页不足一屏自动续拉：无滚动条 = 无触底动作，逐页续到内容铺满视口或拉尽。
+    首检可能落在布局过渡中（wrapper ch 暂小=假溢出误判），300ms 有界轮询复查兜底——
+    RO 在隐藏 webview（IAB）里连 observe 初始回调都被压制，渲染管线回调不可依赖，用定时器 */
+const FILL_RETRY_MAX = 5
+function checkInfiniteFill() {
+  const w = wrapperEl
+  if (!props.infinite || !w) return
+  if (w.scrollHeight - w.clientHeight > 2) {
+    if (fillRetryN < FILL_RETRY_MAX) {
+      fillRetryN++
+      window.clearTimeout(fillRetryTimer)
+      fillRetryTimer = window.setTimeout(() => { fillRetryTimer = undefined; checkInfiniteFill() }, 300)
+    }
+    return
+  }
+  triggerLoadMore()
+}
+
+/** 取数失败自愈：loading 高→低时若数据未回源（锁仍在）解锁，下次触底可重试；
+    数据正常回源时 data watch 已先行清锁，此处只兜失败/空回流路径 */
+watch(
+  () => props.loading,
+  (v, old) => {
+    if (!v && old) fetching.value = false
+  },
+)
 
 onMounted(() => {
   syncWrapperRef()
   syncXBar()
   syncYBar()
-  if (wrapperEl) {
-    // 容器尺寸变化（窗口缩放等）→ 重算双浮轨几何
-    xResizeObs = new ResizeObserver(() => {
-      syncXBar()
-      syncYBar()
-    })
-    xResizeObs.observe(wrapperEl)
-  }
 })
 watch([() => props.data, pageIndex, pageSize], () =>
   void nextTick(() => {
     syncWrapperRef()
     syncXBar()
     syncYBar()
+    checkInfiniteFill()
   }),
 )
 // actions 增减会改变固定列宽 → 让位宽度重算；表头高度入纵轨 top 亦需重测
@@ -457,6 +605,7 @@ onBeforeUnmount(() => {
   xResizeObs?.disconnect()
   window.clearTimeout(ybarHideTimer)
   window.clearTimeout(xBarWideTimer)
+  window.clearTimeout(fillRetryTimer)
 })
 </script>
 
@@ -474,7 +623,7 @@ onBeforeUnmount(() => {
     <v-data-table
       :headers="tableHeaders"
       :items="display"
-      :loading="loading"
+      :loading="loading && !infinite"
       :items-per-page="-1"
       hide-default-footer
       density="comfortable"
@@ -485,8 +634,9 @@ onBeforeUnmount(() => {
       sort-desc-icon="fas fa-chevron-down"
       :return-object="true"
       :row-props="rowProps"
+      :item-value="itemValue"
       @click:row="onRowClick"
-      v-model:selected="multiSelected"
+      v-model="multiSelected"
     >
       <template v-for="col in columns" :key="col.key" #[`item.${col.key}`]="{ item }">
         <span v-if="col.headerType === 'text'" :class="col.headerClass">{{ (item as Record<string, unknown>)[col.key] }}</span>
@@ -610,10 +760,18 @@ onBeforeUnmount(() => {
         @pointerdown="onYThumbDown"
       />
     </div>
+
+    <!-- 无限滚动底部浮条（2026-12-15）：绝对定位悬浮于末行之上不占流（防 wrapper 高度增减抖动）、
+         不可命中；仅加载在飞时现身，拉尽静默（lean UI 定稿） -->
+    <div v-if="infinite && loading" class="fv-table__more">
+      <FvSpinner :size="20" :width="2" />
+      <span>{{ t('common.loading') }}</span>
+    </div>
     </div>
 
-    <!-- 分页条：左=总数，右=大小选项 + 首页/上一页/页码/下一页/末页（紧凑单行） -->
-    <template v-if="paged">
+    <!-- 分页条：左=总数，右=大小选项 + 首页/上一页/页码/下一页/末页（紧凑单行）；
+         infinite 模式整体隐藏（与触底加载互斥，2026-12-15） -->
+    <template v-if="paged && !infinite">
       <v-divider />
       <div class="fv-table__footer">
         <v-spacer />
@@ -944,6 +1102,27 @@ onBeforeUnmount(() => {
 
 .fv-table__xbar-thumb:hover {
   background: color-mix(in srgb, var(--vui-text) 45%, transparent);
+}
+
+/* 无限滚动底部浮条（2026-12-15）：悬浮贴滚动区底缘居中的小胶囊——容器底半透染一行轻衬底
+   保证末行文字上仍可读；z 4 压在行上、低于双浮轨（5）；pointer-events:none 不拦交互 */
+.fv-table__more {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--vui-border);
+  background: color-mix(in srgb, var(--vui-bg-container) 90%, transparent);
+  color: var(--vui-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .fv-table :deep(thead th) {
