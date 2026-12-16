@@ -30,18 +30,29 @@ export function toApiTime(value: string): string {
   return dayjs(value, MINUTE_FORMAT).format(API_TIME_FORMAT)
 }
 
+/**
+ * 查询条件串 → 入参 yyyyMMddHHmmss（14 位，秒位自动补 00）。
+ * 模块 3 · 性能报告各页入参口径（doc 01 §2.3 / doc 03 §2.4：界面只到分钟、传参前补秒）。
+ */
+export function toApiTime14(value: string): string {
+  return dayjs(value, MINUTE_FORMAT).format('YYYYMMDDHHmmss')
+}
+
 export interface TimeIssue {
   /** 出错位置：开始 / 结束 / 整体 */
   field: 'start' | 'end' | 'both'
   /** i18n 词典键 */
   key: string
+  /** 命名插值参数（timeSpanDays {days} 用；调用方 t(key, params)） */
+  params?: Record<string, string | number>
 }
 
 /**
- * 时间范围校验（模块 1 · 01 §2.8）：
- * 成对必填、格式精确到分钟、开始 ≤ 结束（同分钟合法）、差值 ≤ 1 天。即时校验用。
+ * 时间范围校验（模块 1 · 01 §2.8；模块 3 · 性能报告各页复用，跨度参数化 2026-12-15）：
+ * 成对必填、格式精确到分钟、开始 ≤ 结束（同分钟合法）、差值 ≤ maxSpanDays 天（缺省 1 天，
+ * 模块 1 既有调用零影响；性能报告传 30 / doc 03 传 2）。即时校验用。
  */
-export function validateTimeRange(start: string, end: string): TimeIssue[] {
+export function validateTimeRange(start: string, end: string, maxSpanDays = 1): TimeIssue[] {
   const issues: TimeIssue[] = []
   if (!start && !end) return [{ field: 'both', key: 'validation.timeRequired' }]
   if (!start || !end) return [{ field: 'both', key: 'validation.timeRequired' }]
@@ -52,7 +63,10 @@ export function validateTimeRange(start: string, end: string): TimeIssue[] {
   const e = dayjs(end, MINUTE_FORMAT, true)
   // 区间语义按分钟解释（05 §4.8）；模块 1 口径：开始 ≤ 结束，同分钟合法
   if (s.isAfter(e)) return [{ field: 'both', key: 'validation.timeOrder' }]
-  if (e.diff(s, 'minute') > 24 * 60) return [{ field: 'both', key: 'validation.timeSpan' }]
+  if (e.diff(s, 'minute') > maxSpanDays * 24 * 60)
+    return maxSpanDays === 1
+      ? [{ field: 'both', key: 'validation.timeSpan' }]
+      : [{ field: 'both', key: 'validation.timeSpanDays', params: { days: maxSpanDays } }]
   return issues
 }
 

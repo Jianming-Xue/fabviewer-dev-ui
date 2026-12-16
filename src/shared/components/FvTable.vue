@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="Row">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useSlots, watch, type VNode } from 'vue'
+import { computed, Fragment, nextTick, onBeforeUnmount, onMounted, reactive, ref, useSlots, watch, type VNode } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import FvTableHeader, { type FvTableMenuItem } from './FvTableHeader.vue'
@@ -84,6 +84,10 @@ const props = withDefaults(
     selectMode?: 'single' | 'multiple'
     /** 触底自动加载下一页（2026-12-15 定稿）：与分页条互斥；pageContent 必传（拉尽判定源） */
     infinite?: boolean
+    /** 拉尽尾行开关（2026-12-16）：infinite 且有行且无下一页时，tbody 末尾渲染弱文本「搜索完毕」。
+        默认关——性能报告两游标视图已有页面级同款文本（并行会话未提交改动），开启方显式传 true，
+        届时页面级文本应摘除保单一事实源 */
+    endHint?: boolean
     /** 行唯一键字段名（2026-12-15 定稿）：infinite 模式必传——累积/勾选/高亮按 key 对齐，
         消费方 computed 重算产出的同内容新引用不再冲掉选中与分页；非 infinite 可选（勾选按 key） */
     rowKey?: string
@@ -96,6 +100,7 @@ const props = withDefaults(
     refresh: false,
     selectMode: 'single', // 默认单选（用户定稿 2026-10-15）
     infinite: false,
+    endHint: false,
   },
 )
 
@@ -138,9 +143,11 @@ function guardActions(actions: FvTableAction[], moreMenu: FvTableMenuItem[] | un
   return actions.filter((a) => a !== 'more')
 }
 
-/** 收集 FvTableHeader 声明 → 列定义 */
+/** 收集 FvTableHeader 声明 → 列定义（2026-12-15：展开 v-for Fragment——动态列 FvTableHeader 支持） */
 const columns = computed<ColDef[]>(() => {
-  const vnodes = slots.default?.() ?? []
+  const vnodes = (slots.default?.() ?? []).flatMap((v) =>
+    v.type === Fragment && Array.isArray(v.children) ? (v.children as VNode[]) : [v],
+  )
   return vnodes
     .filter((v): v is VNode & { props: Record<string, unknown> } => v.type === FvTableHeader && !!v.props)
     .map((v) => {
@@ -725,6 +732,16 @@ onBeforeUnmount(() => {
           </template>
         </template>
       </template>
+      <!-- 拉尽尾行（2026-12-16）：infinite+endHint 且有行且无下一页时，tbody 末尾弱文本「搜索完毕」
+           （doc 模块1 §3.1：cursor 取完后最底部显示；单批即尽同样生效）。
+           走 VDataTable body.append 槽=随内容自然滚动；默认关（性能报告已有页面级文本，零干扰） -->
+      <template v-if="infinite && endHint && display.length > 0 && !infiniteHasMore" #body.append>
+        <tr class="fv-table__end-hint">
+          <td :colspan="tableHeaders.length + (selectMode === 'multiple' ? 1 : 0)">
+            {{ t('common.searchDone') }}
+          </td>
+        </tr>
+      </template>
     </v-data-table>
 
     <!-- 自绘横轨：悬浮贴滚动区底缘（left 8 / bottom 2），右端按操作列宽让位——
@@ -922,7 +939,7 @@ onBeforeUnmount(() => {
    --fixed-end 类命中时同规则幂等叠加。空态/加载态整行（colspan）排除，避免贴右。 */
 .fv-table :deep(.v-data-table-column--fixed-end),
 .fv-table--has-actions :deep(.v-table__wrapper > table > thead > tr > th:last-child),
-.fv-table--has-actions :deep(.v-table__wrapper > table > tbody > tr:not(.v-data-table-rows-no-data):not(.v-data-table-rows-loading):not(.v-data-table__tr--mobile) > td:last-child) {
+.fv-table--has-actions :deep(.v-table__wrapper > table > tbody > tr:not(.v-data-table-rows-no-data):not(.v-data-table-rows-loading):not(.v-data-table__tr--mobile):not(.fv-table__end-hint) > td:last-child) {
   position: sticky;
   right: 0;
   z-index: 1;
@@ -939,14 +956,23 @@ onBeforeUnmount(() => {
    原 3% 不透明遮挡底；th 交叉格一并染（压过表头 14% 配方） */
 .fv-table--x-overflow :deep(.v-data-table-column--fixed-end),
 .fv-table--x-overflow.fv-table--has-actions :deep(.v-table__wrapper > table > thead > tr > th:last-child),
-.fv-table--x-overflow.fv-table--has-actions :deep(.v-table__wrapper > table > tbody > tr:not(.v-data-table-rows-no-data):not(.v-data-table-rows-loading):not(.v-data-table__tr--mobile) > td:last-child) {
+.fv-table--x-overflow.fv-table--has-actions :deep(.v-table__wrapper > table > tbody > tr:not(.v-data-table-rows-no-data):not(.v-data-table-rows-loading):not(.v-data-table__tr--mobile):not(.fv-table__end-hint) > td:last-child) {
   background: color-mix(in srgb, var(--vui-text) 3%, var(--vui-bg-container));
 }
 
 /* 无横滚重叠：Vuetify 给 tbody td 自带不透明 surface——一并显式清零，
    使操作格真透明（同表底、选中带整行连续无断缝；th 不受影响仍走表头 14% 配方） */
-.fv-table:not(.fv-table--x-overflow) :deep(.v-table__wrapper > table > tbody > tr:not(.v-data-table-rows-no-data):not(.v-data-table-rows-loading):not(.v-data-table__tr--mobile) > td:last-child) {
+.fv-table:not(.fv-table--x-overflow) :deep(.v-table__wrapper > table > tbody > tr:not(.v-data-table-rows-no-data):not(.v-data-table-rows-loading):not(.v-data-table__tr--mobile):not(.fv-table__end-hint) > td:last-child) {
   background: transparent;
+}
+
+/* 拉尽尾行（2026-12-16）：居中弱文本、无边框（末数据行的常驻底边框仍是表尾基准线，
+   提示行浮于其下留白区）；不参与操作列贴右/遮挡底三链（选择器已 :not 排除） */
+.fv-table :deep(.fv-table__end-hint > td) {
+  text-align: center;
+  padding: 10px 16px 14px;
+  font-size: 12px;
+  color: var(--vui-text-secondary);
 }
 
 /* 右上角交叉单元（表头吸顶 × 操作列贴右）：压过表头(2)与普通固定列(1) */

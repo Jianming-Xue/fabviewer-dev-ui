@@ -117,6 +117,7 @@ registerMock('GET', '/security-management/api/v1/auth/permissions', ({ params })
       'Function:/security', // 模块级放行（用户和安全管理）
       'Function:/config', // 模块级放行（系统管理）
       'Function:/monitor-alarm', // 模块级放行（监控告警，2026-11-11 模块搬迁新增）
+      'Function:/performance-report', // 模块级放行（性能报告，2026-12-15 模块3 立项新增）
       'Control:/log-searching/mes-rule-info', // 功能级通配：检索页全部控件
       'Control:/security/roles', // 功能级通配：角色页全部控件
       'Control:/security/users', // 功能级通配：用户页全部控件

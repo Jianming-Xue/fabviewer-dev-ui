@@ -40,7 +40,7 @@ FvNormalButton    普通文字钮（不指定颜色 → tokens.css 透明底+主
 - 语义色（error/success/warning/info）不另立组件，一律 `color` prop 透传；variant/size/block 同可覆盖。
 - 三基座为单根薄包装：未声明 attrs（tooltip/menu activator 的 v-bind、`type="submit"`、`to`、class 等）自动落到 v-btn；**包装组件自身不得挂含 `bg-`/`text-` 子串的 class**——tokens.css 普通钮守卫按类名子串匹配，误中会丢透明底+主色边框档。
 - 全局按钮视觉（6px 圆角 !important、涟漪令牌、普通钮描边档）都挂在 tokens.css 的 `.v-btn` 规则上，基座包装后像素不变；改按钮视觉一律改 tokens.css，不改基座。
-- **原生 `<button>` 仅限非按钮语义控件**（色块/轮播圆点/列表行/tab/拖拽浮球等「视觉可点击但不是按钮」者）：它们是正确的无障碍原语，套三件套反会被 tokens.css 的 `.v-btn` 全局规则（普通钮描边档/6px 圆角/悬停不变底基线）误伤、与各自定稿设计冲突；必须带 `type="button"` + aria-label（或 title）。现状九处属此类定稿形态——FvSupportBot 拖拽浮球、LoginView 轮播圆点、ChangeUserAvatarDialog 色块×5、FvStringListEditor 添加条、FvSideList 行、FvTab 项——**禁止为收敛而改套三件套**。
+- **原生 `<button>` 仅限非按钮语义控件**（色块/轮播圆点/列表行/tab/拖拽浮球等「视觉可点击但不是按钮」者）：它们是正确的无障碍原语，套三件套反会被 tokens.css 的 `.v-btn` 全局规则（普通钮描边档/6px 圆角/悬停不变底基线）误伤、与各自定稿设计冲突；必须带 `type="button"` + aria-label（或 title）。现状十处属此类定稿形态——FvSupportBot 拖拽浮球、LoginView 轮播圆点、ChangeUserAvatarDialog 色块×5、FvStringListEditor 添加条、FvSideList 行、FvTab 项、performance-report Top 500 的 Hang Info 数字格（数据指示器，>0 可点开 Hang 明细弹窗；2026-12-16 用户定稿维持原生，不抽组件、不套 FvIconButton——数字非图标且 `data` 格语义非操作列）——**禁止为收敛而改套三件套**。
 
 ## 后端交互对象命名（2026-10-17 定稿，2026-10-20 晚目录化补注）
 

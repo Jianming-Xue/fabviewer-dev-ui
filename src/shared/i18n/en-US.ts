@@ -40,6 +40,7 @@ export default {
     selectCreateSuffix: 'Press Enter or click to create and select',
     loading: 'Loading…',
     loadError: 'Failed to load',
+    searchDone: 'End of results',
     deleteConfirm: 'Delete this configuration? Historical records are not affected.',
     searchBlocked: 'Some filters are invalid. Please fix them and retry',
     columnScope: 'Applies to: {table}',
@@ -87,6 +88,7 @@ export default {
     timeFormat: 'Time format: YYYY-MM-DD HH:mm (minute precision)',
     timeOrder: 'Start time cannot be later than end time',
     timeSpan: 'Time range cannot exceed 1 day',
+    timeSpanDays: 'Time range cannot exceed {days} days',
     starInvalid:
       'Only one trailing * (prefix match) is allowed; * at the start or middle is invalid',
     minMax: 'Min cannot be greater than Max',

@@ -215,6 +215,19 @@ watch(
   { immediate: true },
 )
 
+/* 多选菜单打开瞬间清核内 search（2026-12-16 修）：VAutocomplete 多选+chips 下打开菜单会把
+   末位选中项 title 回填进输入框并按它过滤菜单——已选回显场景追加选第二项时菜单只剩该项自身，
+   追加选择不可用（动态列抽屉实测）。压轴宏任务清，避开核打开流程自身的回填时序；
+   键入过滤不受影响（update:search 正常通路）。 */
+watch(menuOpen, (open) => {
+  if (!open || !isMulti.value) return
+  setTimeout(() => {
+    if (unmounted) return
+    const c = coreEl.value as unknown as { search?: string } | null
+    if (c && typeof c.search === 'string' && c.search) c.search = ''
+  }, 0)
+})
+
 /* ===== 分页滚动加载 ===== */
 const loaded = ref<Option[]>([])
 const totalSize = ref(0)

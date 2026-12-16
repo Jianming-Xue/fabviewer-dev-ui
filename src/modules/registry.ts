@@ -4,6 +4,7 @@ import type { FvDict, FvFeature, FvModule, FvModuleMessages } from '@/shared/mod
 
 import configModule from './config'
 import monitorAlarmModule from './monitor-alarm'
+import performanceReportModule from './performance-report'
 import ruleSearchingModule from './rule-searching'
 import securityModule from './security'
 
@@ -17,6 +18,7 @@ const modules: FvModule[] = [
   securityModule, // 用户和安全管理 · 用户/角色/登录策略
   configModule, // 系统管理 · Server Hang Reason Config + System Misc
   monitorAlarmModule, // 监控告警 · MES 日志关键字监控 / MES 服务挂起监控（2026-11-11 自 config 迁入，组+叶子菜单树）
+  performanceReportModule, // 性能报告 · 模块3 五页（2026-12-15 立项，菜单级权限，mock 先行）
 ]
 
 /* ===== 菜单：模块根一级 + 功能树（Home 由应用壳补充在最前） =====

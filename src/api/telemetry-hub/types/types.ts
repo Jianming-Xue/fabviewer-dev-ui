@@ -28,6 +28,13 @@ export interface PageDto<T> {
   data: T[]
 }
 
+/** 游标逐批出参 data 壳（模块 3 · 性能报告表类接口，doc 01 §4.4 / doc 02 §5.1）：
+ *  cursor=下次加载游标（前端不解析原样回传），空串=第一批请求 / 已取完；无总条数无页码 */
+export interface CursorPageDto<T> {
+  contents: T[]
+  cursor: string
+}
+
 /** 动态耗时列数据源（§5.3-9 costBreakDown[]） */
 export interface CostBreakDownDto {
   item: string
