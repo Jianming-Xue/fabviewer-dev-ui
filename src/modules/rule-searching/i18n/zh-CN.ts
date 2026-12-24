@@ -1,11 +1,14 @@
 /** Rule Searching 模块词典（模块 1 · 日志检索与分析：功能 1 MES Rule 信息检索 + 功能 2 实效分析 + 功能 3 原始日志下载）
  *  中文术语（2026-12-24 用户定稿「包含表头」——三页的标签与表头一并中译；取词口径＝通用名词译中文、领域专名留英文：
- *  Rule / Server / Source / Target / TID / EQP / Lot / Carrier / EXEC_STATUS / Server Hang）。
+ *  Rule / Server / Source / Target / TID / EQP / Lot / Carrier / EXEC_STATUS）。
  *  Environment=环境、Host IP=主机IP（同模块 2）、Server Category=Server 类别、Server Number=Server 编号、Rule Name=Rule 名称（同 config）、
- *  Min / Max Cost Time=最小 / 最大耗时、Desc Time=时间倒序、User ID=用户 ID、Error Code=错误码、Rule Result=Rule 结果；
+ *  Min / Max Cost Time=最小 / 最大耗时、Desc Time=时间倒序、Error Code=错误码、Rule Result=Rule 结果；
  *  表头另：Request Type=请求类型、Total Cost Time=总耗时、Item Cost Summary=分项耗时汇总、UnAccounted Cost=未归类耗时；
  *  按钮：Rule Log=Rule 日志、Raw Log=原始日志、Export=导出、Deep Search=深度检索、Compare / Download Rule Info=比对 / 下载 Rule 信息、
- *  Same X=同 Source X；抽屉 Lock Object / Call Sys=Lock 对象 / Call 系统（动态耗时列头仍是「Lock/Call + 名称」原文，两种语言同形） */
+ *  Same X=同 Source X。
+ *  2026-12-24 二批改译（用户定稿）：User ID=用户名（英文取 Username）、Server Hang=服务挂起
+ *  （列表=服务挂起列表、行内钮 Hang=挂起）、Lock=锁、Call=调用——抽屉 Lock Object / Call Sys=锁对象 / 调用系统，
+ *  动态耗时列头随之前缀「锁 / 调用 + 名称」（英文仍 Lock / Call + 名称，不再两种语言同形） */
 export default {
   ruleSearch: {
     nav: {
@@ -40,7 +43,7 @@ export default {
       maxCost: '最大耗时',
       descTime: '时间倒序',
       ipaddress: '主机IP',
-      userId: '用户 ID',
+      userId: '用户名',
       errorCode: '错误码',
       ruleResult: 'Rule 结果',
       unitSeconds: '单位：秒',
@@ -58,13 +61,18 @@ export default {
       eqpId: 'EqpID',
       lotId: 'Lot ID',
       carrierId: 'Carrier ID',
-      userId: '用户 ID',
+      userId: '用户名',
       tid: 'TID',
       totalCostTime: '总耗时',
       costSummary: '分项耗时汇总',
       unaccountedCost: '未归类耗时',
       execStatus: 'EXEC_STATUS',
-      hang: 'Server Hang',
+      hang: '服务挂起',
+      /** Server Hang 列行内钮短标签（列头全称、钮上短词 + 数量） */
+      hangShort: '挂起',
+      /** 动态耗时列头前缀：锁 / 调用 + 名称（英文侧仍 Lock / Call） */
+      lockPrefix: '锁',
+      callPrefix: '调用',
     },
     states: {
       notSearched: '填写条件后点击 查询',
@@ -89,18 +97,22 @@ export default {
       hideable: '可隐藏列',
       /** 下半段：默认不显示、勾选才出的列（EXEC_STATUS + Lock / Call 耗时列） */
       showable: '可显示列',
-      lockObject: 'Lock 对象',
-      callSys: 'Call 系统',
+      lockObject: '锁对象',
+      callSys: '调用系统',
     },
     ruleLog: {
       title: 'Rule 信息详情',
-      searchPlaceholder: '在已加载的日志中过滤',
+      searchPlaceholder: '在已加载的日志中查找',
+      /** 查找工具钮（Aa 大小写开关 / 上一处 / 下一处）的 aria + tooltip */
+      caseSensitive: '区分大小写',
+      prevMatch: '上一个匹配',
+      nextMatch: '下一个匹配',
       finished: '已全部加载，搜索完毕',
       loadingMore: '正在加载…',
       rootCause: '成因分析',
     },
     hang: {
-      title: 'Server Hang 列表',
+      title: '服务挂起列表',
       startRow: '开始行',
       endRow: '结束行',
       cost: '耗时',

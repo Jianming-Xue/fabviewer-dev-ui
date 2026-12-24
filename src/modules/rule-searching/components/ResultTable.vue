@@ -223,7 +223,7 @@ const dynOnly = computed(() => visibleColumns.value.filter((c) => c.kind.startsW
             :disabled="!((item as MESRuleInfoDto).hangCount > 0)"
             @click.stop="emit('open-hang', item as MESRuleInfoDto)"
           >
-            Hang ({{ (item as MESRuleInfoDto).hangCount }})
+            {{ t('ruleSearch.columns.hangShort') }} ({{ (item as MESRuleInfoDto).hangCount }})
           </FvNormalButton>
         </template>
       </FvTableHeader>

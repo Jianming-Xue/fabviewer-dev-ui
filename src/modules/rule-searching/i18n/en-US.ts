@@ -33,7 +33,7 @@ export default {
       maxCost: 'Max Cost Time',
       descTime: 'Desc Time',
       ipaddress: 'Host IP',
-      userId: 'User ID',
+      userId: 'Username',
       errorCode: 'Error Code',
       ruleResult: 'Rule Result',
       unitSeconds: 'unit: seconds',
@@ -51,13 +51,18 @@ export default {
       eqpId: 'EqpID',
       lotId: 'Lot ID',
       carrierId: 'Carrier ID',
-      userId: 'User ID',
+      userId: 'Username',
       tid: 'TID',
       totalCostTime: 'Total Cost Time',
       costSummary: 'Item Cost Summary',
       unaccountedCost: 'UnAccounted Cost',
       execStatus: 'EXEC_STATUS',
       hang: 'Server Hang',
+      /** In-row button short label in the Server Hang column (full title on header, short word + count on button) */
+      hangShort: 'Hang',
+      /** Dynamic cost column header prefixes (zh renders 锁 / 调用 instead) */
+      lockPrefix: 'Lock',
+      callPrefix: 'Call',
     },
     states: {
       notSearched: 'Enter criteria and click Search',
@@ -87,7 +92,11 @@ export default {
     },
     ruleLog: {
       title: 'Rule Info Detail',
-      searchPlaceholder: 'Filter loaded logs',
+      searchPlaceholder: 'Find in loaded logs',
+      /** Find tool buttons (Aa case toggle / previous / next) — aria + tooltip */
+      caseSensitive: 'Case sensitive',
+      prevMatch: 'Previous match',
+      nextMatch: 'Next match',
       finished: 'All logs loaded, search complete',
       loadingMore: 'Loading…',
       rootCause: 'Root cause',

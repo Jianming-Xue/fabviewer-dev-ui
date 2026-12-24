@@ -68,11 +68,11 @@ export function buildResultColumns(
     cols.push({ key: 'execStatus', kind: 'plain', title: t('ruleSearch.columns.execStatus') })
   }
 
-  // 动态耗时列：Lock + 空格 + 对象名 / Call + 空格 + 系统名（§3.3）
+  // 动态耗时列：前缀 + 空格 + 名称（§3.3）；前缀走 i18n——2026-12-24 用户定稿中文=锁 / 调用、英文仍 Lock / Call
   for (const d of dynamic) {
     cols.push({
       key: `breakdown:${d.kind}:${d.name}`,
-      title: `${d.kind === 'lock' ? 'Lock' : 'Call'} ${d.name}`,
+      title: `${d.kind === 'lock' ? t('ruleSearch.columns.lockPrefix') : t('ruleSearch.columns.callPrefix')} ${d.name}`,
       kind: d.kind === 'lock' ? 'breakdown-lock' : 'breakdown-call',
       breakdownName: d.name,
     })
