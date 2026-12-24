@@ -16,7 +16,7 @@ import {
   fetchServerRulePage,
   fetchServerRuleTop500,
 } from '@/api/telemetry-hub/requests/serverRuleRequest'
-import { downloadFullLog } from '@/api/telemetry-hub/requests/ruleInfo'
+import { downloadFullLog } from '@/api/telemetry-hub/requests/ruleInfoRequest'
 import { fetchMiscCallSysList, fetchMiscEnvList, fetchMiscLockObjectList, fetchMiscRuleResultList, fetchMiscServerCategoryList } from '@/api/telemetry-hub/requests/systemMiscRequest'
 import type { MESServerCostDistDto, MESServerRuleCalRateDto, MESServerRulePerDto, MESServerRulePerTop500Dto } from '@/api/telemetry-hub/types/serverRuleTypes'
 import FvAlertStrip from '@/shared/components/FvAlertStrip.vue'
@@ -41,8 +41,10 @@ import ColumnSettingsDrawer, { type PerfColumnSettings } from '../components/Col
 import { buildCalRateOption, buildCostDistOption, buildNestedPieOption, dynField, expandDynFields } from '../components/serverRuleOptions'
 import { exportRowsToExcel } from '../utils/excel'
 
-/** 跨度上限（doc 01 §2.3：≤ 30 天） */
+/** 跨度上限（doc 01 §2.3：≤ 30 天；后端不拦、归前端约束） */
 const MAX_SPAN_DAYS = 30
+/** 上表 8 个耗时列字段（秒；列序固定 Max→STDEV，模板 v-for 渲染） */
+const COST_COLS = ['max', 'p98', 'p95', 'p90', 'min', 'total', 'average', 'stdev'] as const
 
 const { t } = useI18n()
 
@@ -287,16 +289,21 @@ function refetchTop500(): void {
   void loadTop500(1)
 }
 
-/* ===== 行动作（§5.5/§5.6） ===== */
+/* ===== 行动作（§5.5/§5.6）——弹窗与全量下载入参 = Top 500 行 blockId + startTime（模块 1 新契约，2026-12-23 联调迁移） ===== */
 function openHang(row: TopRow): void {
-  if (row.hangCount > 0) void openInteractiveDialog(HangDialog, { blockId: row.blockId })
+  if (row.hangCount > 0) void openInteractiveDialog(HangDialog, { blockId: row.blockId, startTime: row.startTime })
 }
 function openRuleLog(row: TopRow): void {
-  void openInteractiveDialog(RuleLogDialog, { blockId: row.blockId, ruleName: row.ruleName })
+  void openInteractiveDialog(RuleLogDialog, {
+    blockId: row.blockId,
+    startTime: row.startTime,
+    ruleName: row.ruleName,
+  })
 }
 async function fullLog(row: TopRow): Promise<void> {
-  const blob = await downloadFullLog(row.blockId)
-  downloadBlob(blob, `${row.ruleName}-fulllog.zip`)
+  // 接口 11：后端拼 zip（{ruleName}_{块首行时间}.zip），文件名后端定名优先
+  const { blob, filename } = await downloadFullLog({ blockId: row.blockId, startTime: row.startTime })
+  downloadBlob(blob, filename ?? `${row.ruleName}-fulllog.zip`)
 }
 
 /** Top 500 more 菜单（§5.5）：Rule Log / Full Log 行操作 + 整表 Export */
@@ -479,14 +486,20 @@ const fmt = (v: number | undefined): string => (v == null ? '' : (Math.round(v *
               {{ fmt((item as PerRow & Record<string, number>)[d.key]) }}
             </template>
           </FvTableHeader>
-          <FvTableHeader :title="t('perfReport.serverRule.col.max')" data-key="max" align="end" />
-          <FvTableHeader :title="t('perfReport.serverRule.col.p98')" data-key="p98" align="end" />
-          <FvTableHeader :title="t('perfReport.serverRule.col.p95')" data-key="p95" align="end" />
-          <FvTableHeader :title="t('perfReport.serverRule.col.p90')" data-key="p90" align="end" />
-          <FvTableHeader :title="t('perfReport.serverRule.col.min')" data-key="min" align="end" />
-          <FvTableHeader :title="t('perfReport.serverRule.col.total')" data-key="total" align="end" />
-          <FvTableHeader :title="t('perfReport.serverRule.col.average')" data-key="average" align="end" />
-          <FvTableHeader :title="t('perfReport.serverRule.col.stdev')" data-key="stdev" align="end" />
+          <!-- 8 个耗时列（秒）：统一 fmt 3 位小数——真实后端 average/stdev 为完整浮点（2026-12-23 联调），
+               mock 两位小数时期未暴露；与动态耗时列同口径 -->
+          <FvTableHeader
+            v-for="k in COST_COLS"
+            :key="k"
+            :title="t(`perfReport.serverRule.col.${k}`)"
+            :data-key="k"
+            header-type="custom"
+            align="end"
+          >
+            <template #default="{ item }">
+              {{ fmt((item as PerRow & Record<string, number>)[k]) }}
+            </template>
+          </FvTableHeader>
           <FvTableHeader :title="t('perfReport.serverRule.col.totalLocked')" data-key="totalLocked" align="end" />
           <FvTableHeader :title="t('perfReport.serverRule.col.totalCalled')" data-key="totalCalled" align="end" />
         </FvTable>
@@ -554,7 +567,11 @@ const fmt = (v: number | undefined): string => (v == null ? '' : (Math.round(v *
             {{ fmt((item as TopRow & Record<string, number>)[d.key]) }}
           </template>
         </FvTableHeader>
-        <FvTableHeader :title="t('perfReport.serverRule.col.mesCostTime')" data-key="mesCostTime" align="end" />
+        <FvTableHeader :title="t('perfReport.serverRule.col.mesCostTime')" data-key="mesCostTime" header-type="custom" align="end">
+          <template #default="{ item }">
+            {{ fmt((item as TopRow).mesCostTime) }}
+          </template>
+        </FvTableHeader>
         <FvTableHeader :title="t('perfReport.serverRule.col.totalLocked')" data-key="totalLocked" align="end" />
         <FvTableHeader :title="t('perfReport.serverRule.col.totalCalled')" data-key="totalCalled" align="end" />
         <FvTableHeader :title="t('perfReport.serverRule.col.hangInfo')" data-key="hangCount" header-type="custom" align="end" sort>

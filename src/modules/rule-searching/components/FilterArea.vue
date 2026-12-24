@@ -12,6 +12,7 @@ import {
 import { useAlertToast } from '@/shared/toast/useAlertToast'
 import FvSwitch from '@/shared/components/FvSwitch.vue'
 import FvTextInput from '@/shared/components/FvTextInput.vue'
+import FvTextSelect from '@/shared/components/FvTextSelect.vue'
 import FvTimer from '@/shared/components/FvTimer.vue'
 import FvNormalButton from '@/shared/components/FvNormalButton.vue'
 import FvPrimaryButton from '@/shared/components/FvPrimaryButton.vue'
@@ -35,10 +36,10 @@ const endErrors = computed(() =>
   timeIssues.value.filter((i) => i.field === 'end' || i.field === 'both').map((i) => t(i.key)),
 )
 
+// Rule Name 精确比对不支持模糊（doc 01 §2.2 定稿）——星号校验仅 EQP / Carrier / Lot 三框（§2.2）
 function starError(value: string): string[] {
   return isValidStarPattern(value) ? [] : [t('validation.starInvalid')]
 }
-const ruleNameErrors = computed(() => starError(filters.value.ruleName))
 const eqpErrors = computed(() => starError(filters.value.eqpId))
 const carrierErrors = computed(() => starError(filters.value.carrierId))
 const lotErrors = computed(() => starError(filters.value.lotId))
@@ -79,7 +80,7 @@ const serverNumberErrors = ref<string[]>([])
 function allIssues(): string[] {
   const errs: string[] = []
   errs.push(...startErrors.value, ...endErrors.value)
-  errs.push(...ruleNameErrors.value, ...eqpErrors.value, ...carrierErrors.value, ...lotErrors.value)
+  errs.push(...eqpErrors.value, ...carrierErrors.value, ...lotErrors.value)
   errs.push(...minCostErrors.value, ...maxCostErrors.value)
   serverNumberErrors.value = []
   if (filters.value.serverCategory && filters.value.serverNumber) {
@@ -99,7 +100,7 @@ async function onEnvChange() {
 
 function onCategoryChange() {
   if (!filters.value.serverCategory) {
-    filters.value.serverNumber = '' // Category 清空 → Number 一并清空
+    filters.value.serverNumber = '' // Category 清空 → Number 一并清空；改选保留原值
   }
 }
 
@@ -116,7 +117,7 @@ function onMaxClear() {
 function onSearch() {
   const errs = allIssues()
   if (errs.length > 0) {
-    // 校验不通过：按钮可点但拦住，弹公共警告 Toast（05 §4.8 提交拦截；2026-10-16 迁自自建 v-snackbar）
+    // 校验不通过：按钮可点但拦住，弹公共警告 Toast（提交拦截口径）
     toast.warning(errs[0] ?? '')
     return
   }
@@ -135,20 +136,18 @@ function onReset() {
       <!-- 栅格 5 列 × N 行（§2.1：平铺 12 项排 5/5/2） -->
       <div class="vui-filter-grid">
         <!-- 行 1 -->
-        <v-select
+        <FvTextSelect
           v-model="filters.env"
           :items="options.env"
           :label="t('ruleSearch.filter.env')"
           :placeholder="t('common.noRestriction')"
-          clearable
           @update:model-value="onEnvChange"
         />
-        <v-select
+        <FvTextSelect
           v-model="filters.serverCategory"
           :items="options.serverCategory"
           :label="t('ruleSearch.filter.serverCategory')"
           :placeholder="t('common.noRestriction')"
-          clearable
           @update:model-value="onCategoryChange"
         />
         <FvTextInput
@@ -158,8 +157,7 @@ function onReset() {
           :error-messages="serverNumberErrors"
           placeholder="1,2,3"
         />
-        <!-- 时间对：FvTimer 分钟精度（秒段/秒轮隐藏，model 'YYYY-MM-DD HH:mm' 同 MINUTE_FORMAT）；
-             不启用 clearable（用户定稿 2026-10-19：不要旧控件的清除钮） -->
+        <!-- 时间对：FvTimer 分钟精度（秒段/秒轮隐藏）；不启用 clearable（用户定稿） -->
         <FvTimer
           v-model="filters.startTime"
           mode="datetime"
@@ -181,7 +179,6 @@ function onReset() {
         <FvTextInput
           v-model="filters.ruleName"
           :label="t('ruleSearch.filter.ruleName')"
-          :error-messages="ruleNameErrors"
         />
         <FvTextInput v-model="filters.tid" :label="t('ruleSearch.filter.tid')" />
         <FvTextInput
@@ -227,26 +224,24 @@ function onReset() {
 
         <!-- 折叠区 4 项（默认收起；收起那一刻值已清空） -->
         <template v-if="moreShown">
-          <v-select
+          <FvTextSelect
             v-model="filters.ipaddress"
             :items="options.ipaddress"
             :label="t('ruleSearch.filter.ipaddress')"
             :placeholder="t('common.noRestriction')"
-            clearable
           />
           <FvTextInput v-model="filters.userId" :label="t('ruleSearch.filter.userId')" />
           <FvTextInput v-model="filters.errorCode" :label="t('ruleSearch.filter.errorCode')" />
-          <v-select
+          <FvTextSelect
             v-model="filters.ruleResult"
             :items="options.ruleResult"
             :label="t('ruleSearch.filter.ruleResult')"
             :placeholder="t('common.noRestriction')"
-            clearable
           />
         </template>
       </div>
 
-      <!-- 操作行：底部右对齐，展开更多（幽灵）最左（05 §4.1） -->
+      <!-- 操作行：底部右对齐，展开更多（幽灵）最左 -->
       <div class="d-flex justify-end ga-3 mt-4">
         <FvPrimaryButton variant="text" @click="store.toggleMore()">
           <v-icon :icon="moreShown ? 'fas fa-angles-up' : 'fas fa-angles-down'" start size="14" />
@@ -260,7 +255,7 @@ function onReset() {
 </template>
 
 <style scoped>
-/* 条件区 4 列 × N 行栅格（05 §4.1；窄屏自动降列） */
+/* 条件区 5 列 × N 行栅格（§2.1；窄屏自动降列） */
 .vui-filter-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

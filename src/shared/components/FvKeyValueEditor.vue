@@ -41,8 +41,13 @@ withDefaults(
     valueHint?: string
     /** 两列列表固定高度（透传 FvStringListEditor height） */
     height?: string
-    /** 右列 Value 行提交初校验（透传 FvStringListEditor rowRule；左列 Key 不挂） */
+    /** 右列 Value 行提交初校验（透传 FvStringListEditor rowRule；左列 Key 另见 keyRowRule） */
     valueRowRule?: (v: string) => string
+    /** 左列 Key 行提交初校验（同 valueRowRule 交互：不过关不固化、行留编辑态；不传=不校验——
+     *  2026-12-23 随 feishuGroups「Key=群机器人 webhook 地址」格式校验新增） */
+    keyRowRule?: (v: string) => string
+    /** 左列 Key 列宽度（CSS flex-basis）：默认 220px；Key 为长串（webhook 地址）时消费方调宽 */
+    keyBasis?: string
     /** 外部错误文案（透传右列 Value 编辑器徽标位） */
     error?: string
   }>(),
@@ -57,6 +62,8 @@ withDefaults(
     valueHint: undefined,
     height: '240px',
     valueRowRule: undefined,
+    keyRowRule: undefined,
+    keyBasis: '220px',
     error: undefined,
   },
 )
@@ -139,7 +146,7 @@ function onValueMutate() {
 <template>
   <div class="json-map">
     <!-- 左列 Key List：可增/删/选，不可编辑改名（editable=false 隐藏编辑钮） -->
-    <div class="json-map__keys">
+    <div class="json-map__keys" :style="{ flex: `0 0 ${keyBasis}` }">
       <FvStringListEditor
         v-model="keyList"
         v-model:selected="selectedKey"
@@ -153,6 +160,7 @@ function onValueMutate() {
         :hint="keyHint"
         :height="height"
         :show-hint="!!keyHint"
+        :row-rule="keyRowRule"
         @select="onKeySelect"
         @add="onKeyAdd"
         @remove="onKeyRemove"
@@ -190,7 +198,7 @@ function onValueMutate() {
 }
 
 .json-map__keys {
-  flex: 0 0 220px;
+  /* 宽度由 keyBasis prop 内联给出（flex-basis）；此处只兜收缩下限 */
   min-width: 0;
 }
 

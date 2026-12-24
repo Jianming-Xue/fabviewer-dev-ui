@@ -1,5 +1,7 @@
 /** telemetry-hub 服务公用对象（2026-11-04 定稿：请求壳/分页口径与 security-management 一致）：
- *  本文件只放 PageRo / PageDto / TelemetryReplyDto 这类公用参数；业务对象按域分文件（§5.3-9 等）。 */
+ *  本文件只放 PageRo / PageDto / CursorPageDto / TelemetryReplyDto / CostBreakDownDto 这类公用参数；业务对象按域分文件。
+ *  （旧契约 rule_info 域对象 RuleInfoDto/RuleSearchRo/RuleDetailDto/HangEntryDto 已于 2026-12-23 真实后端联调
+ *  随 requests/ruleInfo.ts 一并删除——现行契约见 ./ruleInfoTypes） */
 
 /** 分页接口公用入参——本服务分页一律遵循此对象 */
 export interface PageRo {
@@ -40,73 +42,6 @@ export interface CostBreakDownDto {
   item: string
   group: string
   summary: number
-}
-
-/** 结果列表行（rule_info/page 出参 contents[] 条目） */
-export interface RuleInfoDto {
-  /** 块 id（值 = 块文档 _id，不出列；Rule Log / Full Log / detail 入参） */
-  id: string
-  env: string
-  ipaddress: string
-  serverId: string
-  ruleName: string
-  requestType: string
-  startTime: string
-  endTime: string
-  ruleResult: string
-  errorCode: string[]
-  eqpId: string[]
-  lotId: string[]
-  carrierId: string[]
-  userId: string[]
-  tid: string[]
-  totalCostTime: number
-  costSummary: number
-  unaccountedCost: number
-  execStatus: string
-  hangCount: number
-  costBreakDown: CostBreakDownDto[]
-}
-
-/** 检索入参（§5.3-9 parameters） */
-export interface RuleSearchRo {
-  env?: string
-  serverCategory?: string
-  serverId?: string[]
-  startTime: string
-  endTime: string
-  ruleName?: string
-  tid?: string
-  eqpId?: string
-  carrierId?: string
-  lotId?: string
-  ipaddress?: string
-  userId?: string
-  errorCode?: string
-  ruleResult?: string
-  minCost: string
-  maxCost: string
-  descTime: boolean
-}
-
-/** rule_info/detail 出参（游标式按需加载，§5.3-7） */
-export interface RuleDetailDto {
-  raw: string
-  finished: boolean
-  fingerprint: string
-  offset: number
-}
-
-/** rule_info/hang_list 出参条目（§5.3-10；本期按钮置灰，结构先建好） */
-export interface HangEntryDto {
-  startTime: string
-  endTime: string
-  hangCostMs: number
-  startLineLog: string
-  endLineLog: string
-  hangReason: string
-  startLineId: string
-  endLineId: string
 }
 
 

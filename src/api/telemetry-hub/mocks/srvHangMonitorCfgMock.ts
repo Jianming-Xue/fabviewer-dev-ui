@@ -1,5 +1,7 @@
 import { registerMock } from '@/shared/api/mock'
 
+import { alarmCfgToWire, normAlarm, validateFeishuGroups } from './alarmCfgMockUtils'
+
 import type { TelemetryReplyDto } from '../types/types'
 import type { AlarmCfgRo } from '../types/alarmCfgTypes'
 import type { ServerHangMonitorCfgDto, ServerHangMonitorCfgRo } from '../types/srvHangMonitorCfgTypes'
@@ -8,9 +10,10 @@ import type { ServerHangMonitorCfgDto, ServerHangMonitorCfgRo } from '../types/s
  * MES 服务挂起监控配置 Mock（telemetry-hub 服务，模块2 · 03，文档 2026-11-10 配置侧定稿，同日新建）：
  * 出参统一壳 { code, success, errMsg, data, txId }（logMonitorCfgMock 同口径）。
  * list 全量无分页（env 升序）；environment 唯一键——POST 已存在即拒（SrvHangMonitorCfgExists）、
- * PUT/DELETE 不存在即拒（SrvHangMonitorCfgNotFound）；DELETE 走 URL query（srv_hang_cfg 实测口径）。
+ * PUT/DELETE 不存在即拒（SrvHangMonitorCfgNotFound）；DELETE 与 state 的 enabled 走 URL query（srv_hang_cfg 实测口径）。
  * 阈值校验：maxDelay/maxRuleCost 整数 >0 且 ≤65535；通知配置校验与 logMonitorCfgMock 同源
- * （间隔 1~99999 整数 / 邮箱格式）。审计时间说 wire（YYYYMMDDHHmmss），解码归请求层。
+ * （间隔 2~99999 整数 / 邮箱格式 / 飞书 webhook 与 open_id 格式，公共件 alarmCfgMockUtils）。审计时间说 wire
+ * （YYYYMMDDHHmmss），解码归请求层；feishuGroups 同样说 wire（Key=群机器人 webhook 地址、单个 open_id 出字符串）。
  */
 const ok = <T>(data: T): TelemetryReplyDto<T> => ({ code: 'OK', success: true, errMsg: '', data, txId: '' })
 const fail = (errMsg: string): TelemetryReplyDto<null> => ({ code: 'FAIL', success: false, errMsg, data: null, txId: '' })
@@ -35,9 +38,10 @@ function mk(environment: string, maxDelay: number, maxRuleCost: number, priority
     maxDelay,
     maxRuleCost,
     priority,
+    enabled: true, // 新建默认启用（文档 §2.1）；只由 state 接口改
     alarmCfg,
-    lastUpdatedAt: updatedAt,
-    lastUpdatedBy: updatedBy,
+    lastUpdatedTime: updatedAt,
+    lastUpdatedUser: updatedBy,
   }
 }
 
@@ -46,7 +50,7 @@ const cfgRows: Row[] = [
   mk('PROD', 120, 1800, 'P1', {
     mailToUsers: ['mes-oncall@example.com'],
     mailCCUsers: ['it-manager@example.com'],
-    feishuGroups: { 'MES On-call Group': ['ou_1a2b3c4d5e6f'] },
+    feishuGroups: { 'https://open.feishu.cn/open-apis/bot/v2/hook/mes-oncall': ['ou_1a2b3c4d5e6f'] },
     notifyInterval: 5,
   }, '20261109103312', 'MORRISLI'),
   mk('PIRUN', 300, 3600, 'P3', {
@@ -73,25 +77,17 @@ function currentUser(): string {
   }
 }
 
-function normAlarm(a: AlarmCfgRo): AlarmCfgRo {
-  return {
-    mailToUsers: [...(a.mailToUsers ?? [])],
-    mailCCUsers: [...(a.mailCCUsers ?? [])],
-    feishuGroups: Object.fromEntries(Object.entries(a.feishuGroups ?? {}).map(([k, v]) => [k, [...v]])),
-    notifyInterval: a.notifyInterval,
-  }
-}
-
-/** 出参：剥内部键 + 深拷贝（防消费方引用改动污染内存态） */
+/** 出参：剥内部键 + 深拷贝（防消费方引用改动污染内存态）；alarmCfg 按 wire 形态出（alarmCfgMockUtils） */
 function toDto(r: Row): ServerHangMonitorCfgDto {
   return {
     environment: r.environment,
     maxDelay: r.maxDelay,
     maxRuleCost: r.maxRuleCost,
     priority: r.priority,
-    alarmCfg: r.alarmCfg ? normAlarm(r.alarmCfg) : null,
-    lastUpdatedAt: r.lastUpdatedAt,
-    lastUpdatedBy: r.lastUpdatedBy,
+    enabled: r.enabled,
+    alarmCfg: r.alarmCfg ? alarmCfgToWire(r.alarmCfg) : null,
+    lastUpdatedTime: r.lastUpdatedTime,
+    lastUpdatedUser: r.lastUpdatedUser,
   }
 }
 
@@ -112,10 +108,10 @@ function validateRo(input: ServerHangMonitorCfgRo): string | null {
     return `优先级不在候选集（PriorityNotAllowed）：${input.priority}，请先在 System Misc 的 system.global.priority 维护`
   }
   const iv = input.alarmCfg.notifyInterval
-  if (!Number.isInteger(iv) || iv < 1 || iv > 99999) return '通知间隔须为 1~99999 的整数（ParameterInvalid）'
+  if (!Number.isInteger(iv) || iv < 2 || iv > 99999) return '通知间隔须为 2~99999 的整数（ParameterInvalid）'
   const badMail = [...(input.alarmCfg.mailToUsers ?? []), ...(input.alarmCfg.mailCCUsers ?? [])].filter((m) => !EMAIL_RE.test(m))
   if (badMail.length) return `邮箱格式不合法（ParameterInvalid）：${badMail.join('、')}`
-  return null
+  return validateFeishuGroups(input.alarmCfg.feishuGroups)
 }
 
 /* ===== handlers ===== */
@@ -125,7 +121,7 @@ registerMock('GET', '/telemetry-hub/api/v1/srv_hang_monitor/cfg/list', () =>
   ok([...cfgRows].sort((a, b) => a.environment.localeCompare(b.environment)).map(toDto)),
 )
 
-// 2 · 新增：environment 唯一键已存在即拒（配置即启用，无 Enabled 字段）
+// 2 · 新增：environment 唯一键已存在即拒；enabled 不入参、落库默认启用
 registerMock('POST', '/telemetry-hub/api/v1/srv_hang_monitor/cfg', ({ body }) => {
   const input = body as unknown as ServerHangMonitorCfgRo
   const verr = validateRo(input)
@@ -141,9 +137,10 @@ registerMock('POST', '/telemetry-hub/api/v1/srv_hang_monitor/cfg', ({ body }) =>
     maxDelay: input.maxDelay,
     maxRuleCost: input.maxRuleCost,
     priority: input.priority,
+    enabled: true,
     alarmCfg: normAlarm(input.alarmCfg),
-    lastUpdatedAt: now(),
-    lastUpdatedBy: currentUser(),
+    lastUpdatedTime: now(),
+    lastUpdatedUser: currentUser(),
   }
   cfgRows.unshift(created)
   return ok(toDto(created))
@@ -161,9 +158,20 @@ registerMock('PUT', '/telemetry-hub/api/v1/srv_hang_monitor/cfg', ({ body }) => 
     maxRuleCost: input.maxRuleCost,
     priority: input.priority,
     alarmCfg: normAlarm(input.alarmCfg),
-    lastUpdatedAt: now(),
-    lastUpdatedBy: currentUser(),
+    lastUpdatedTime: now(),
+    lastUpdatedUser: currentUser(),
   })
+  return ok(toDto(row))
+})
+
+// 5 · 启停（文档 §4.1-5，2026-12-23 对齐 v1.1.0）：environment + enabled 走 URL query；只改 ENABLED 一列、
+// 不动通知配置；出参=该行最新单条 Dto（含 enabled），供列表按 environment 原地刷新
+registerMock('POST', '/telemetry-hub/api/v1/srv_hang_monitor/cfg/state', ({ params }) => {
+  const row = cfgRows.find((r) => r.environment === String(params?.environment ?? ''))
+  if (!row) return fail(`环境 ${params?.environment ?? ''} 的配置不存在（SrvHangMonitorCfgNotFound），列表已刷新`)
+  row.enabled = params?.enabled === true || params?.enabled === 'true'
+  row.lastUpdatedTime = now()
+  row.lastUpdatedUser = currentUser()
   return ok(toDto(row))
 })
 

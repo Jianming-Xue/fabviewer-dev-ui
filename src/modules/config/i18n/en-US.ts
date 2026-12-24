@@ -58,8 +58,8 @@ export default {
       endLineLike: 'End Line Like',
       hangReason: 'Hang Reason',
       enabled: 'Enabled',
-      lastUpdatedAt: 'Last Updated Time',
-      lastUpdatedBy: 'Last Updated User',
+      lastUpdatedTime: 'Last Updated Time',
+      lastUpdatedUser: 'Last Updated User',
     },
     form: {
       title: 'New configuration',

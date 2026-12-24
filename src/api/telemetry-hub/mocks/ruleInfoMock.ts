@@ -2,271 +2,267 @@ import { zipSync, strToU8 } from 'fflate'
 
 import { registerMock } from '@/shared/api/mock'
 
-import type { TelemetryReplyDto, PageDto, CostBreakDownDto, HangEntryDto, RuleInfoDto, RuleSearchRo } from '../types/types'
+import { decodeCursor, encodeCursor, msToWire, pick, seededRand } from './perfMockUtils'
+
+import type { TelemetryReplyDto, CostBreakDownDto } from '../types/types'
+import type {
+  DownloadMESRawLogRo,
+  MESRuleHangInfoDto,
+  MESRuleInfoDto,
+  MESRuleLineLogDto,
+  QueryMESRuleInfoRo,
+} from '../types/ruleInfoTypes'
 
 /**
- * telemetry-hub 服务 Mock · MES Rule 信息检索域（rule_info；2026-11-04 按域拆分，srv_hang_cfg 域见 ./srvHangConfigMock.ts）：出参统一壳
- * { code: 'OK'/失败 'FAIL'(字符串), success: 布尔, errMsg, data, txId }
- * （txId 回显——Mock 无请求头上下文，一律空串）；分页 data = { pageSize, pageIndex, totalSize, totalPage, data }。
- * 业务失败以 success:false + errMsg 返回，演练前端失败分支；
- * 例外 full_log zip 下载：不走统一壳，handler 直接回 Blob（与真实分支 raw fetch 口径一致）。
+ * telemetry-hub 服务 Mock · MES Rule 信息检索域（模块 1 · 功能 1，doc 01 冻结 v1.0.0 契约，
+ * 2026-12-16 按新契约重写；旧 pageIndex 分页/旧候选六端点退役——候选归 systemMiscMock sys_misc/*）：
+ * - 7 rule_info/page：游标逐批（每批 500，条件平铺顶层过滤；确定性种子，刷新不漂移）；
+ * - 9 rule_info/detail：游标逐批（每批 500，块首行带 :>>L / :>>T 标志串——模块 1 功能 2 对比区解析演武场）；
+ * - 10 rule_info/hang_list：块内 Hang 明细（本期前端不可达，结构备好）；
+ * - 8 / 11 下载：fflate 现场打 zip，handler 直回 Blob（不走统一壳，与真实分支 raw fetch 口径一致）。
+ * 出参统一壳 { code:'OK', success:true, errMsg:'', data, txId:'' }（txId 回显——Mock 无请求头上下文恒空串）。
+ * 种子值与 systemMiscMock 候选对齐（PROD/PIRUN、FAB/TEST/ASSY、Lot/Wafer/Cassette、EAP/MCS/SPC）。
  */
+
 const ok = <T>(data: T): TelemetryReplyDto<T> => ({ code: 'OK', success: true, errMsg: '', data, txId: '' })
-const fail = (errMsg: string): TelemetryReplyDto<null> => ({ code: 'FAIL', success: false, errMsg, data: null, txId: '' })
 
-// ===== 可复现的种子随机（演示数据稳定，刷新不漂移） =====
-function mulberry32(seed: number): () => number {
-  let a = seed
-  return () => {
-    a |= 0
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+/* ===== 种子（候选口径 = systemMiscMock Misc Json 值） ===== */
 
-const rand = mulberry32(20260922)
-const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)] as T
-const int = (min: number, max: number): number => min + Math.floor(rand() * (max - min + 1))
-
-const RULES = [
-  'LOTHOLDRULE',
-  'EQPSTATUSRULE',
-  'CARRIERBINDRULE',
-  'BATCHSTARTRULE',
-  'PRODUCTCHANGERULE',
-  'MESHEARTBEATRULE',
-]
-const TXNS = ['TXN_LOTMOVE', 'TXN_LOTSTART', 'TXN_EQPSTATUS', 'TXN_CARRIERBIND']
-const CATEGORIES = ['LIST', 'QUERY', 'FAB', 'IDE', 'XSITE']
 const ENVS = ['PROD', 'PIRUN'] as const
-const IPS: Record<'PROD' | 'PIRUN', string[]> = {
-  PROD: ['10.18.100.1', '10.18.100.3', '10.18.100.2'],
-  PIRUN: ['10.28.8.11', '10.28.8.12'],
+type Env = (typeof ENVS)[number]
+const IPS: Record<Env, string[]> = {
+  PROD: ['10.18.100.1', '10.18.100.2'],
+  PIRUN: ['10.18.101.5'],
 }
-const LOCK_OBJECTS = ['EQP', 'CARRIER', 'LOT']
-const CALL_SYS = ['MCS', 'R2R', 'RMS', 'SPC', 'RTD']
-const OTHER_RESULTS = ['REOPEN', 'PARTIAL']
+const CATEGORIES = ['FAB', 'TEST', 'ASSY']
+const RULES = ['LOTHOLDRULE', 'EQPSTATUSRULE', 'CARRIERBINDRULE', 'BATCHSTARTRULE', 'PRODUCTCHANGERULE', 'MESHEARTBEATRULE']
+const TXNS = ['TXN_LOTMOVE', 'TXN_LOTSTART', 'TXN_EQPSTATUS', 'TXN_CARRIERBIND']
+const RESULTS = ['Pass', 'Fail', 'Abort']
+const LOCK_OBJECTS = ['Lot', 'Wafer', 'Cassette']
+const CALL_SYS = ['EAP', 'MCS', 'SPC']
 const ERR_CODES = ['E1001', 'E2103', 'E3050', 'W0004']
 const USERS = ['MORRISLI', 'TANYU', 'CHENWEI', 'SYSBATCH']
 
-const BASE = Date.now() - 24 * 3600 * 1000 // 数据落在最近 24h 内
+const pad = (n: number, w: number): string => String(n).padStart(w, '0')
+const hex = (seed: string): string => seededRand(seed)().toString(16).slice(2, 14).padEnd(12, '0')
 
-function pad(n: number, w: number): string {
-  return String(n).padStart(w, '0')
+/* ===== 数据集：~1120 块；62% 落最近 1h（默认窗口即两批游标），其余散布最近 24h ===== */
+
+interface BlockRow extends MESRuleInfoDto {
+  /** 过滤用（Dto 无此字段，按 SERVER_CATEGORY term 过滤）；不出参 */
+  category: string
+  /** 物理文件名（zip 产物命名演示用） */
+  fileName: string
 }
 
-function msTime(ms: number): string {
-  const d = new Date(ms)
-  return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}` +
-    ` ${pad(d.getHours(), 2)}:${pad(d.getMinutes(), 2)}:${pad(d.getSeconds(), 2)}.${pad(d.getMilliseconds(), 3)}`
-  )
-}
-
-function buildBreakdown(totalSummary: number): CostBreakDownDto[] {
-  const items: CostBreakDownDto[] = []
-  const locks = LOCK_OBJECTS.filter(() => rand() < 0.5)
-  const calls = CALL_SYS.filter(() => rand() < 0.5)
-  const parts = [...locks, ...calls]
-  if (parts.length === 0) return items
-  const weight = totalSummary / parts.length
-  for (const o of locks) {
-    items.push({ item: o, group: 'LOCK', summary: Math.round(weight * (0.6 + rand() * 0.8)) })
+function buildRow(i: number): BlockRow {
+  const env = ENVS[i % ENVS.length] as Env
+  const rand = seededRand(`blk.${i}`)
+  const category = pick(CATEGORIES, rand)
+  const ip = pick(IPS[env], rand)
+  const isTxn = rand() < 0.3
+  const serverId = `${category}srv.${1 + Math.floor(rand() * 5)}`
+  const dense = rand() < 0.62
+  const spanMs = dense ? 3600_000 : 24 * 3600_000
+  const startMs = Date.now() - Math.floor(rand() * spanMs)
+  const cost = Math.round(50 + rand() * 480_000)
+  const multi = <T,>(gen: () => T): T[] => (rand() < 0.25 ? [gen(), gen()] : [gen()])
+  const result = rand() < 0.8 ? 'Pass' : rand() < 0.5 ? 'CANCELRULE' : pick(RESULTS, rand)
+  const blockId = `${env}_${ip}_${serverId}_${hex(`id.${i}`)}_${8000 + i}_${msToWire(startMs)}`
+  const fileName = `${serverId}.log.${1 + Math.floor(rand() * 2)}`
+  const summary = Math.round(cost * 0.82)
+  const breakdown: CostBreakDownDto[] = [
+    ...LOCK_OBJECTS.filter(() => rand() < 0.45).map((o) => ({ item: o, group: 'LOCK', summary: Math.round(summary * (0.3 + rand())) })),
+    ...CALL_SYS.filter(() => rand() < 0.45).map((c) => ({ item: c, group: 'CALL', summary: Math.round(summary * (0.3 + rand())) })),
+  ]
+  return {
+    blockId,
+    startLineId: `${env}_${ip}_${serverId}_${8000 + i}_${msToWire(startMs)}`,
+    environment: env,
+    ipaddress: ip,
+    serverId,
+    category,
+    fileName,
+    ruleName: isTxn ? pick(TXNS, rand) : pick(RULES, rand),
+    requestType: isTxn ? 'TXN' : 'Rule',
+    startTime: msToWire(startMs),
+    endTime: msToWire(startMs + cost),
+    ruleResult: result,
+    tid: `T${pad(Math.floor(rand() * 9_999_999), 7)}${100 + Math.floor(rand() * 899)}`,
+    errorCode: rand() < 0.3 ? multi(() => pick(ERR_CODES, rand)) : [],
+    eqpId: multi(() => `CT${pick(['BC', 'GR', 'PR'], rand)}${pad(1 + Math.floor(rand() * 40), 2)}`),
+    lotId: multi(() => `P${pad(100_000_000 + Math.floor(rand() * 899_999_999), 9)}`),
+    carrierId: multi(() => `FOSB${pad(100_000 + Math.floor(rand() * 899_999), 6)}`),
+    userId: multi(() => pick(USERS, rand)),
+    totalCostTime: cost,
+    costSummary: summary,
+    unaccountedCost: Math.max(0, cost - summary),
+    execStatus: rand() < 0.06 ? '进行中' : rand() < 0.05 ? '中断' : rand() < 0.04 ? '超时封口' : '已完成',
+    hangCount: rand() < 0.12 ? 1 + Math.floor(rand() * 3) : 0,
+    costBreakDown: breakdown,
   }
-  for (const c of calls) {
-    items.push({ item: c, group: 'CALL', summary: Math.round(weight * (0.6 + rand() * 0.8)) })
-  }
-  return items
 }
 
-function buildRows(): RuleInfoDto[] {
-  const rows: RuleInfoDto[] = []
-  for (let i = 0; i < 187; i++) {
-    const isTxn = rand() < 0.3
-    const env = pick(ENVS)
-    const category = pick(CATEGORIES)
-    const serverId = `${category}srv.${int(1, 5)}`
-    const cost = Math.round(50 + rand() * 480000) // ms
-    const startMs = BASE + Math.floor(rand() * 24 * 3600 * 1000) // 覆盖最近 24h（含默认 1h 查询窗口）
-    const multi = (gen: () => string): string[] =>
-      rand() < 0.25 ? [gen(), gen()] : [gen()]
+const ALL_ROWS: BlockRow[] = Array.from({ length: 1120 }, (_, i) => buildRow(i)).sort(
+  (a, b) => a.startTime.localeCompare(b.startTime) || a.blockId.localeCompare(b.blockId),
+)
+const ROW_BY_BLOCK = new Map(ALL_ROWS.map((r) => [r.blockId, r]))
+const ROW_BY_START_LINE = new Map(ALL_ROWS.map((r) => [r.startLineId, r]))
 
-    rows.push({
-      id: `blk-${pad(i + 1, 4)}`,
-      env,
-      ipaddress: pick(IPS[env]),
-      serverId,
-      ruleName: isTxn ? pick(TXNS) : pick(RULES),
-      requestType: isTxn ? 'TXN' : 'Rule',
-      startTime: msTime(startMs),
-      endTime: msTime(startMs + cost),
-      ruleResult: rand() < 0.82 ? 'PASS' : rand() < 0.8 ? 'CANCELRULE' : pick(OTHER_RESULTS),
-      errorCode: rand() < 0.3 ? multi(() => pick(ERR_CODES)) : [],
-      eqpId: multi(() => `CT${pick(['BC', 'GR', 'PR'])}${pad(int(1, 40), 2)}`),
-      lotId: multi(() => `P${pad(int(100000000, 999999999), 9)}`),
-      carrierId: multi(() => `FOSB${pad(int(100000, 999999), 6)}`),
-      userId: multi(() => pick(USERS)),
-      tid: multi(() => `T${pad(int(1000000, 9999999), 7)}${int(100, 999)}`),
-      totalCostTime: cost,
-      costSummary: Math.round(cost * 0.82),
-      unaccountedCost: Math.max(0, cost - Math.round(cost * 0.82)),
-      execStatus: rand() < 0.06 ? '进行中' : rand() < 0.05 ? '中断' : rand() < 0.04 ? '超时封口' : '已完成',
-      hangCount: rand() < 0.12 ? int(1, 3) : 0,
-      costBreakDown: buildBreakdown(Math.round(cost * 0.82)),
-    })
-  }
-  return rows.sort((a, b) => a.startTime.localeCompare(b.startTime))
-}
+/* ===== 星号规则（ABC 精确 / ABC* 前缀；非法形态已被前端即时校验拦截，Mock 宽松处理） ===== */
 
-const ALL_ROWS = buildRows()
-
-// ===== 过滤（实现全部 16 个条件，口径见 §2.2 / §2.3） =====
 function starMatch(value: string, pattern: string): boolean {
   if (!pattern) return true
   if (pattern.endsWith('*')) return value.startsWith(pattern.slice(0, -1))
   return value === pattern
 }
 
-function applyFilters(rows: RuleInfoDto[], p: RuleSearchRo): RuleInfoDto[] {
-  const { env, serverId, ipaddress, ruleName, tid, eqpId, carrierId, lotId, userId, errorCode, ruleResult } = p
+/** 单值条件命中：块侧多值任一命中即算。入参**设计即单值字符串**（2026-12-24 用户确认，真实后端同口径——
+ *  传数组整单拒收，见 page handler；空串=不带条件，设计上没有「为空」过滤） */
+function anyMatch(values: string[], cond: string | undefined): boolean {
+  return !!cond && values.some((v) => starMatch(v, cond))
+}
+
+/** 只收单值字符串的四个入参（块侧多值、入参单值；尾星前缀可用） */
+const SINGLE_VALUE_KEYS = ['eqpId', 'carrierId', 'lotId', 'ipaddress'] as const
+
+/** 接口 7 过滤（doc §5.1 全字段；serverCategory 为块侧 SERVER_CATEGORY term） */
+function applyFilters(rows: BlockRow[], p: QueryMESRuleInfoRo): BlockRow[] {
   return rows.filter((r) => {
-    if (env && r.env !== env) return false
-    if (serverId && serverId.length > 0 && !serverId.includes(r.serverId)) return false
-    if (ipaddress && r.ipaddress !== ipaddress) return false
-    if (ruleName && !starMatch(r.ruleName, ruleName)) return false
-    if (tid && !r.tid.includes(tid)) return false
-    if (eqpId && !r.eqpId.some((v) => starMatch(v, eqpId))) return false
-    if (carrierId && !r.carrierId.some((v) => starMatch(v, carrierId))) return false
-    if (lotId && !r.lotId.some((v) => starMatch(v, lotId))) return false
-    if (userId && !r.userId.includes(userId)) return false
-    if (errorCode && !r.errorCode.includes(errorCode)) return false
-    if (ruleResult && r.ruleResult !== ruleResult) return false
-    const min = Number(p.minCost) * 1000
-    const max = Number(p.maxCost) * 1000
-    if (r.totalCostTime < min || r.totalCostTime > max) return false
-    // 时间闭区间按分钟语义：开始时间 = 该分钟起点，结束时间 = 该分钟末尾（05 §4.8）
-    const rowStart = Number(r.startTime.slice(0, 16).replace(/[-: ]/g, '') + '00')
-    const startBound = p.startTime ? Number(p.startTime + '00') : -Infinity
-    const endBound = p.endTime ? Number(p.endTime + '59') : Infinity
-    if (rowStart < startBound || rowStart > endBound) return false
+    if (p.environment && r.environment !== p.environment) return false
+    if (p.serverCategory && r.category !== p.serverCategory) return false
+    if (p.serverId?.length && !p.serverId.includes(r.serverId)) return false
+    if (p.ipaddress && r.ipaddress !== p.ipaddress) return false
+    if (p.ruleName && r.ruleName !== p.ruleName) return false
+    if (p.tid && r.tid !== p.tid) return false
+    if (p.eqpId && !anyMatch(r.eqpId, p.eqpId)) return false
+    if (p.carrierId && !anyMatch(r.carrierId, p.carrierId)) return false
+    if (p.lotId && !anyMatch(r.lotId, p.lotId)) return false
+    if (p.userId && !r.userId.includes(p.userId)) return false
+    if (p.errorCode && !r.errorCode.includes(p.errorCode)) return false
+    if (p.ruleResult && r.ruleResult !== p.ruleResult) return false
+    if (r.totalCostTime < p.minRuleCost * 1000 || r.totalCostTime > p.maxRuleCost * 1000) return false
+    if (r.startTime < p.startTime || r.startTime > p.endTime) return false
     return true
   })
 }
 
-// ===== 候选类接口（§5.3 · 1~6，出参即文档示例值） =====
-registerMock('GET', '/telemetry-hub/api/v1/env/list', () => ok({ env: [...ENVS] }))
-registerMock('GET', '/telemetry-hub/api/v1/ipaddress/list', ({ params }) => {
-  const env = String(params?.environment ?? '') as 'PROD' | 'PIRUN' | ''
-  return ok({ ipaddress: env && env in IPS ? [...IPS[env]] : [...IPS.PROD, ...IPS.PIRUN] })
-})
-registerMock('GET', '/telemetry-hub/api/v1/server_category/list', () => ok({ serverCategory: [...CATEGORIES] }))
-registerMock('GET', '/telemetry-hub/api/v1/rule_result/list', () => ok({ ruleResult: ['PASS', 'CANCELRULE'] }))
-registerMock('GET', '/telemetry-hub/api/v1/lock_object/list', () => ok({ lockObject: [...LOCK_OBJECTS] }))
-registerMock('GET', '/telemetry-hub/api/v1/call_sys/list', () => ok({ calledSystem: [...CALL_SYS] }))
+/* ===== 7 · rule_info/page（游标逐批 500；排序 START_TIME + _id，descTime 控方向） ===== */
 
-// ===== 9 · rule_info/page =====
+const PAGE_BATCH = 500
+
 registerMock('POST', '/telemetry-hub/api/v1/rule_info/page', ({ body }) => {
-  const req = (body ?? {}) as { pageIndex?: number; pageSize?: number; parameters?: RuleSearchRo }
-  const pageIndex = req.pageIndex ?? 1
-  const pageSize = req.pageSize ?? 20
-  const params: RuleSearchRo = {
-    startTime: '',
-    endTime: '',
-    minCost: '0',
-    maxCost: '99999.99',
-    descTime: false,
-    ...req.parameters,
+  const p = (body ?? {}) as unknown as QueryMESRuleInfoRo
+  // 单值入参传了数组等非字符串 → 整单拒收（真实后端口径：InvalidParameter「参数 body 非法」）
+  const raw = (body ?? {}) as Record<string, unknown>
+  if (SINGLE_VALUE_KEYS.some((k) => raw[k] !== undefined && typeof raw[k] !== 'string')) {
+    return { code: 'InvalidParameter', success: false, errMsg: '参数 body 非法', data: null, txId: '' }
   }
-  // serverCategory 未单列过滤字段，由 serverId[] 承载（§5.3-9）
-  let result = applyFilters(ALL_ROWS, params)
-  if (params.descTime) result = [...result].reverse()
-  const start = (pageIndex - 1) * pageSize
-  const page: PageDto<RuleInfoDto> = {
-    pageSize,
-    pageIndex,
-    totalSize: result.length,
-    totalPage: Math.max(1, Math.ceil(result.length / pageSize)),
-    data: result.slice(start, start + pageSize),
-  }
-  return ok(page)
+  const offset = decodeCursor(p.cursor)
+  let hit = applyFilters(ALL_ROWS, p)
+  if (p.descTime) hit = [...hit].reverse()
+  const batch = hit.slice(offset, offset + PAGE_BATCH)
+  const next = offset + PAGE_BATCH
+  return ok<{ contents: MESRuleInfoDto[]; cursor: string }>({
+    contents: batch.map(({ category: _c, fileName: _f, ...dto }) => dto),
+    cursor: next < hit.length ? encodeCursor(next) : '',
+  })
 })
 
-// ===== 7 · rule_info/detail（游标分页：每批 150 行，fingerprint 恒定、offset 为行号） =====
-const DETAIL_CHUNK = 150
+/* ===== 9 · rule_info/detail（游标逐批 500；块首行带 :>>L / :>>T 标志串供功能 2 对比解析） ===== */
 
-function detailTotal(id: string): number {
-  const seed = mulberry32([...id].reduce((a, c) => a + c.charCodeAt(0), 0))
-  return 800 + Math.floor(seed() * 700)
+const DETAIL_BATCH = 500
+
+function detailTotal(blockId: string): number {
+  return 800 + Math.floor(seededRand(`detail.${blockId}`)() * 700)
 }
 
-const LOG_BODIES = [
-  'LOT MOVE START, FROM STK TO EQP',
-  'CALL AMA INTERFACE SEND, WAIT REPLY',
-  'CARRIER BIND CHECK OK',
-  'EQP STATUS POLLING, STATE = IDLE',
-  'RULE CONDITION EVALUATE, RESULT = TRUE',
-  'MCS SYNC CARRIER INFO, RET = 0',
-]
-
-function detailLine(id: string, i: number): string {
-  const t = msTime(BASE + i * 137)
-  const tid = `T${pad(int2(id, i) % 10000000, 7)}`
-  const body = LOG_BODIES[(i * 31 + id.charCodeAt(4)) % LOG_BODIES.length]
-  return `${t} ${id.replace('blk-', 'FABsrv.')} [${tid}] INFO  ${body}`
-}
-
-function int2(id: string, i: number): number {
-  return (id.charCodeAt(4) * 31 + i * 7) % 10000000
+function detailLine(row: BlockRow, i: number): string {
+  const rand = seededRand(`line.${row.blockId}.${i}`)
+  const t = msToWire(Date.now() - 3600_000 + i * 137)
+  const head = `${t.slice(0, 2)}/${t.slice(4, 6)}/${t.slice(2, 4)} ${t.slice(8, 10)}:${t.slice(10, 12)}:${t.slice(12, 14)}.${pad(Math.floor(rand() * 1000), 3)} ${row.serverId}:`
+  if (i === 0) {
+    // 块首行（消息行）：功能 2 对比区按 :>>L / :>>T 标志串认定并解析（附录A）
+    return row.requestType === 'TXN'
+      ? `${head} FwEventManager:message to process: :>>T FwFetchWhereTxn @0 { subjectName A1 "XsiteWorkOrder" msgTag A1 "" }`
+      : `${head} FwEventManager:message to process: :>>L FwSrvExecuteRuleTxn msgTag=_INBOX.${hex(`m.${row.blockId}`)} ruleName=${row.ruleName} ` +
+          `attributes={ class=ASSOC { PARAMETER VALUE } { "USERID" "${pick(USERS, rand)}" } { "EQPID" ${JSON.stringify(row.eqpId[0] ?? '')} } ` +
+          `{ "LOTID" ${JSON.stringify(row.lotId[0] ?? '')} } { "CARRIERID" ${JSON.stringify(row.carrierId[0] ?? '')} } ` +
+          `{ "COMMENT" "Skip Dummy for WipControl" } { "TID" "${row.tid}" } }`
+  }
+  const bodies = [
+    'LOT MOVE START, FROM STK TO EQP',
+    'CALL AMA INTERFACE SEND, WAIT REPLY',
+    'CARRIER BIND CHECK OK',
+    'EQP STATUS POLLING, STATE = IDLE',
+    'RULE CONDITION EVALUATE, RESULT = TRUE',
+    'MCS SYNC CARRIER INFO, RET = 0',
+  ]
+  return `${head} [${row.tid}] INFO  ${bodies[Math.floor(rand() * bodies.length)] ?? 'LOG'}`
 }
 
 registerMock('GET', '/telemetry-hub/api/v1/rule_info/detail', ({ params }) => {
-  const id = String(params?.id ?? '')
-  const offset = params?.lastOffset !== undefined && params?.lastOffset !== ''
-    ? Number(params.lastOffset)
-    : 0
-  const total = detailTotal(id)
-  const end = Math.min(offset + DETAIL_CHUNK, total)
-  const lines: string[] = []
-  for (let i = offset; i < end; i++) lines.push(detailLine(id, i))
-  return ok({
-    raw: lines.join('\n'),
-    finished: end >= total,
-    fingerprint: `FP-${id}`,
-    offset: end,
-  })
+  // 新契约 blockId+startTime+cursor（模块 1 与性能报告复刻弹窗同一口径——旧契约 id 形态 2026-12-23 联调迁移后摘除）
+  const blockId = String(params?.blockId ?? '')
+  const row = ROW_BY_BLOCK.get(blockId)
+  if (!row) return { code: 'FAIL', success: false, errMsg: '块不存在', data: null, txId: '' }
+  const offset = decodeCursor(params?.cursor)
+  const total = detailTotal(blockId)
+  const end = Math.min(offset + DETAIL_BATCH, total)
+  const rawLogs: string[] = []
+  for (let i = offset; i < end; i++) rawLogs.push(detailLine(row, i))
+  return ok<MESRuleLineLogDto>({ rawLogs, cursor: end < total ? encodeCursor(end) : '' })
 })
 
-// ===== 8 · rule_info/full_log（fflate 现场打 zip：每个文件一个 .log） =====
-registerMock('POST', '/telemetry-hub/api/v1/rule_info/full_log', ({ body }) => {
-  const id = String(body?.id ?? 'blk-0001')
-  const mkLog = (fileIdx: number): Uint8Array => {
+/* ===== 10 · rule_info/hang_list（本期前端不可达；结构备好） ===== */
+
+registerMock('GET', '/telemetry-hub/api/v1/rule_info/hang_list', ({ params }): TelemetryReplyDto<MESRuleHangInfoDto[]> => {
+  const blockId = String(params?.blockId ?? '')
+  const row = ROW_BY_BLOCK.get(blockId)
+  const n = row?.hangCount ?? 0
+  const rand = seededRand(`hang.${blockId}`)
+  return ok(
+    Array.from({ length: n }, (_, k) => {
+      const cost = 800 + Math.floor(rand() * 4400)
+      const startMs = Date.now() - 3600_000 + k * 60_000
+      return {
+        startTime: msToWire(startMs),
+        endTime: msToWire(startMs + cost),
+        hangCostMs: cost,
+        startLineLog: row ? detailLine(row, k * 10) : '',
+        endLineLog: row ? detailLine(row, k * 10 + 5) : '',
+        hangReason: 'AMACALL_TIMEOUT',
+        startLineId: `${blockId}-s-${k}`,
+        endLineId: `${blockId}-e-${k}`,
+      }
+    }),
+  )
+})
+
+/* ===== 8 · rule_info/raw_log/download（勾选行 → 物理文件级 zip：ENV/HostIP 两级目录） ===== */
+
+registerMock('POST', '/telemetry-hub/api/v1/rule_info/raw_log/download', ({ body }) => {
+  const ro = (body ?? {}) as unknown as DownloadMESRawLogRo
+  const files: Record<string, Uint8Array> = {}
+  for (const [idx, line] of (ro.lines ?? []).entries()) {
+    const row = ROW_BY_START_LINE.get(line.startLineId)
+    const folder = row ? `${row.environment}/${row.ipaddress}` : 'UNKNOWN/UNKNOWN'
+    const name = row ? `${row.fileName}_${line.startTime}.log` : `unknown_${line.startTime}.log`
     const lines: string[] = []
-    for (let i = 0; i < 120; i++) lines.push(detailLine(id, i + fileIdx * 120))
-    return strToU8(lines.join('\n'))
+    for (let i = 0; i < 40; i++) lines.push(row ? detailLine(row, i + idx) : `raw ${line.startLineId} #${i}`)
+    files[`${folder}/${name}`] = strToU8(lines.join('\n'))
   }
-  const zipped = zipSync({
-    'FABsrv.log.1': mkLog(0),
-    'FABsrv.log.2': mkLog(1),
-  })
-  return new Blob([zipped as BlobPart], { type: 'application/zip' })
+  return new Blob([zipSync(files) as BlobPart], { type: 'application/zip' })
 })
 
-// ===== 10 · rule_info/hang_list（本期按钮置灰；结构与数据先备好） =====
-registerMock('GET', '/telemetry-hub/api/v1/rule_info/hang_list', ({ params }): TelemetryReplyDto<HangEntryDto[]> => {
-  const id = String(params?.id ?? '')
-  return ok([0, 1].map((n) => {
-    const t = BASE + n * 3600_000
-    return {
-      startTime: msTime(t),
-      endTime: msTime(t + int(800, 5200)),
-      hangCostMs: int(800, 5200),
-      startLineLog: detailLine(id, n * 10),
-      endLineLog: detailLine(id, n * 10 + 5),
-      hangReason: 'AMACALL_TIMEOUT',
-      startLineId: `${id}-s-${n}`,
-      endLineId: `${id}-e-${n}`,
-    }
-  }))
+/* ===== 11 · rule_info/full_log/download（弹窗全量下载：块级一个 .log 打 zip） ===== */
+
+registerMock('POST', '/telemetry-hub/api/v1/rule_info/full_log/download', ({ body }) => {
+  const ro = (body ?? {}) as { blockId?: string; startTime?: string }
+  const row = ROW_BY_BLOCK.get(String(ro.blockId ?? ''))
+  const lines: string[] = []
+  for (let i = 0; i < 120; i++) lines.push(row ? detailLine(row, i) : `full log ${ro.blockId} #${i}`)
+  const name = row ? `${row.ruleName}_${ro.startTime ?? row.startTime}.log` : `unknown_${ro.startTime ?? ''}.log`
+  const zipped = zipSync({ [name]: strToU8(lines.join('\n')) })
+  return new Blob([zipped as BlobPart], { type: 'application/zip' })
 })

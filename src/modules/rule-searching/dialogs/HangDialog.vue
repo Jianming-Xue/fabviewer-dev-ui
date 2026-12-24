@@ -3,11 +3,8 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import FvInteractiveDialog from '@/shared/dialog/FvInteractiveDialog.vue'
-import { fetchHangList } from '@/api/telemetry-hub/requests/ruleInfo'
-import type {
-  HangEntryDto,
-  RuleInfoDto,
-} from '@/api/telemetry-hub/types/types'
+import { fetchHangList } from '@/api/telemetry-hub/requests/ruleInfoRequest'
+import type { MESRuleHangInfoDto, MESRuleInfoDto } from '@/api/telemetry-hub/types/ruleInfoTypes'
 import { msToSeconds } from '@/shared/utils/time'
 import FvNormalButton from '@/shared/components/FvNormalButton.vue'
 
@@ -17,19 +14,19 @@ import FvNormalButton from '@/shared/components/FvNormalButton.vue'
  * 按钮的 disabled 移除、点击处调 openInteractiveDialog(HangDialog, { row }) 即可启用。
  * 宿主每次打开都是全新挂载 → onMounted 拉取列表，天然等效旧版「重开重拉」。
  */
-const props = defineProps<{ row: RuleInfoDto }>()
+const props = defineProps<{ row: MESRuleInfoDto }>()
 
 const open = defineModel<boolean>({ required: true })
 
 const { t } = useI18n()
 
-const entries = ref<HangEntryDto[]>([])
+const entries = ref<MESRuleHangInfoDto[]>([])
 const loading = ref(false)
 
 onMounted(async () => {
   loading.value = true
   try {
-    entries.value = await fetchHangList(props.row.id) // 按开始行时间正序返回
+    entries.value = await fetchHangList(props.row.blockId, props.row.startTime) // 按 startTime 正序返回（doc §5.4）
   } finally {
     loading.value = false
   }

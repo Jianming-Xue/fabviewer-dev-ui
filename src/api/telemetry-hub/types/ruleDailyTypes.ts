@@ -17,6 +17,7 @@ export interface QueryMESRuleDailySummaryRo {
 }
 
 /** 接口 1 出参行 · 11 列（doc §5.2） */
+/** 日报聚合行（耗时字段 UI=秒；wire=毫秒，请求层入站 ÷1000——后端 2026-12-11 用户定稿） */
 export interface MESRuleDailySummaryDto {
   /** yyyyMMdd（块 START_TIME 截到天） */
   date: string

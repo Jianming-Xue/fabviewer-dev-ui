@@ -1,29 +1,33 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
 
 import FvInteractiveDialog from '@/shared/dialog/FvInteractiveDialog.vue'
-import { fetchRuleInfoDetail } from '@/api/telemetry-hub/requests/ruleInfo'
-import type { RuleInfoDto } from '@/api/telemetry-hub/types/types'
+import { fetchRuleInfoDetail, downloadFullLog } from '@/api/telemetry-hub/requests/ruleInfoRequest'
 import { downloadBlob } from '@/shared/utils/download'
 import FvNormalButton from '@/shared/components/FvNormalButton.vue'
+import FvSpinner from '@/shared/components/FvSpinner.vue'
+
+import type { MESRuleInfoDto } from '@/api/telemetry-hub/types/ruleInfoTypes'
 
 /**
- * Rule Info Detail 弹窗（§4.2，经 openInteractiveDialog 打开）：游标式按需加载
- * （fingerprint, offset 触底续拉）、全局过滤（仅已加载部分）、全部加载完毕后出现「全量下载」。
- * 宿主每次打开都是全新挂载 → 状态天然归零 + onMounted 拉首屏，等效旧版「重开从头加载」。
+ * Rule Info Detail 弹窗（模块 1 · 功能 1 §4.2，doc 01 冻结契约，2026-12-16 重写）：
+ * 经 openInteractiveDialog 打开；日志游标逐批（blockId+startTime+cursor，每批 500，
+ * cursor 空=翻页结束）、全局过滤仅作用于已加载部分、重开从头加载（宿主全新挂载）。
+ * 底部：成因分析（暂存禁用）/ 全量下载（**cursor 空且有 DownloadAllLog 权限才出现**——
+ * 接口 11 后端拼 zip，文件名后端定名优先）/ 退出。
  */
-const props = defineProps<{ row: RuleInfoDto }>()
+const props = defineProps<{ row: MESRuleInfoDto; canDownloadAllLog: boolean }>()
 
 const open = defineModel<boolean>({ required: true })
 
 const { t } = useI18n()
 
 const lines = ref<string[]>([])
+const cursorNext = ref('')
 const finished = ref(false)
 const loading = ref(false)
-const fingerprint = ref('')
-const offset = ref<number | undefined>(undefined)
 const filterText = ref('')
 const scrollEl = ref<HTMLElement | null>(null)
 
@@ -31,15 +35,10 @@ async function loadMore() {
   if (loading.value || finished.value) return
   loading.value = true
   try {
-    const batch = await fetchRuleInfoDetail(
-      props.row.id,
-      fingerprint.value || undefined,
-      offset.value,
-    )
-    lines.value.push(...batch.raw.split('\n'))
-    finished.value = batch.finished
-    fingerprint.value = batch.fingerprint
-    offset.value = batch.offset
+    const batch = await fetchRuleInfoDetail(props.row.blockId, props.row.startTime, cursorNext.value)
+    lines.value.push(...batch.rawLogs)
+    cursorNext.value = batch.cursor
+    finished.value = batch.cursor === ''
   } finally {
     loading.value = false
   }
@@ -61,10 +60,17 @@ const filtered = computed(() =>
   filterText.value ? lines.value.filter((l) => l.includes(filterText.value)) : lines.value,
 )
 
-/** 全量下载：全部日志加载完毕后出现；把全部已加载行拼成 .log（§4.2） */
-function downloadAll() {
-  const blob = new Blob([lines.value.join('\n')], { type: 'text/plain;charset=utf-8' })
-  downloadBlob(blob, `${props.row.ruleName}.log`)
+// ===== 全量下载（接口 11）：cursor 空（翻页结束）+ DownloadAllLog 权限才出现（§1.1 / §4.2） =====
+const downloading = ref(false)
+async function downloadAll() {
+  if (downloading.value) return
+  downloading.value = true
+  try {
+    const { blob, filename } = await downloadFullLog({ blockId: props.row.blockId, startTime: props.row.startTime })
+    downloadBlob(blob, filename ?? `MESRuleFullLog_${dayjs().format('YYYYMMDDHHmmss')}.zip`)
+  } finally {
+    downloading.value = false
+  }
 }
 </script>
 
@@ -86,7 +92,7 @@ function downloadAll() {
       class="mb-3"
     />
 
-    <!-- 日志行滚动区：原文一行一条、长行折行、触底加载 -->
+    <!-- 日志行滚动区：原文一行一条、长行折行、触底加载（cursor 非空才续拉） -->
     <div ref="scrollEl" class="vui-log-pane" @scroll="onScroll">
       <div
         v-for="(line, i) in filtered"
@@ -102,16 +108,12 @@ function downloadAll() {
     </div>
 
     <template #actions>
-      <!-- Root Cause 居左（本期置灰），下载/关闭居右（基座 actions 默认右对齐） -->
-      <v-tooltip location="top">
-        <template #activator="{ props: tipProps }">
-          <span v-bind="tipProps" class="fv-rule-log__cause">
-            <FvNormalButton variant="text" disabled>{{ t('ruleSearch.ruleLog.rootCause') }}</FvNormalButton>
-          </span>
-        </template>
-        {{ t('ruleSearch.hang.disabledTip') }}
-      </v-tooltip>
-      <FvNormalButton v-if="finished" variant="outlined" @click="downloadAll">
+      <!-- 成因分析居左（本期置灰，AI 分析预留） -->
+      <FvNormalButton variant="text" disabled class="fv-rule-log__cause">
+        {{ t('ruleSearch.ruleLog.rootCause') }}
+      </FvNormalButton>
+      <!-- 全量下载：翻页结束 + 权限才出现（无权限不出现 §1.1） -->
+      <FvNormalButton v-if="finished && canDownloadAllLog" variant="outlined" :disabled="downloading" @click="downloadAll">
         {{ t('common.fullDownload') }}
       </FvNormalButton>
       <FvNormalButton @click="open = false">{{ t('common.close') }}</FvNormalButton>
@@ -120,7 +122,7 @@ function downloadAll() {
 </template>
 
 <style scoped>
-/* 日志正文：等宽、深底浮层档（05 §五·深色要求；浅色模式同样给深底代码块观感可选，这里跟随令牌） */
+/* 日志正文：等宽、深底浮层档 */
 .vui-log-pane {
   height: min(480px, calc(80vh - 220px));
   overflow-y: auto;

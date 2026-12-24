@@ -1,21 +1,28 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
+import { fetchRuleInfoPage } from '@/api/telemetry-hub/requests/ruleInfoRequest'
 import {
-  fetchCallSysList,
-  fetchEnvList,
-  fetchIpList,
-  fetchLockObjectList,
-  fetchRuleInfoPage,
-  fetchRuleResultList,
-  fetchServerCategoryList,
-} from '@/api/telemetry-hub/requests/ruleInfo'
-import type { PageRequest } from '@/api/telemetry-hub/requests/ruleInfo'
-import type {
-  RuleInfoDto,
-  RuleSearchRo,
-} from '@/api/telemetry-hub/types/types'
-import { minutesAgo, nowMinute, normalizeServerNumbers, toApiTime } from '@/shared/utils/time'
+  fetchMiscCallSysList,
+  fetchMiscEnvList,
+  fetchMiscIpAddressList,
+  fetchMiscLockObjectList,
+  fetchMiscRuleResultList,
+  fetchMiscServerCategoryList,
+} from '@/api/telemetry-hub/requests/systemMiscRequest'
+
+import type { MESRuleInfoDto, QueryMESRuleInfoRo } from '@/api/telemetry-hub/types/ruleInfoTypes'
+import { minutesAgo, nowMinute, normalizeServerNumbers, toApiTime14 } from '@/shared/utils/time'
+import { useCursorTable } from '../components/useCursorTable'
+
+/**
+ * MES Rule 信息检索页态（模块 1 · 功能 1，doc 01 冻结 v1.0.0 口径，2026-12-16 游标化重写）：
+ * - 结果表 cursor 逐批（useCursorTable 适配 FvTable infinite；选中=多选，加载更多保留、Search/重置清空）；
+ * - 候选六项走 systemMiscRequest（sys_misc/*，裸 string[]，silent 失败降级空候选）；
+ * - 时间传参 14 位补 00（toApiTime14）；Min/Max Cost number 秒原样传（后端 ×1000）；
+ * - Server Number 只在点 Search 那一刻校验（§2.8）；折叠区收起即清空（§2.6，本地记忆）；
+ * - 列设置确认后不重查就地重渲（§3.3，本地记忆）。
+ */
 
 /** 折叠开关状态记忆（§2.6：存浏览器本地） */
 const MORE_KEY = 'rule-searching.moreShown'
@@ -50,9 +57,8 @@ function loadColumns(): ColumnSettings {
   return { ...DEFAULT_COLUMNS }
 }
 
-export const useSearchStore = defineStore('rule-searching', () => {
-  // ===== 条件区（默认值见 §2.5「重置」） =====
-  const filters = ref({
+function defaultFilters() {
+  return {
     env: '',
     serverCategory: '',
     serverNumber: '',
@@ -71,7 +77,12 @@ export const useSearchStore = defineStore('rule-searching', () => {
     userId: '',
     errorCode: '',
     ruleResult: '',
-  })
+  }
+}
+
+export const useSearchStore = defineStore('rule-searching', () => {
+  // ===== 条件区（默认值见 §2.5「重置」） =====
+  const filters = ref(defaultFilters())
 
   const moreShown = ref(localStorage.getItem(MORE_KEY) === 'true')
   function toggleMore() {
@@ -86,7 +97,7 @@ export const useSearchStore = defineStore('rule-searching', () => {
     }
   }
 
-  // ===== 候选 =====
+  // ===== 候选（sys_misc 六端点；Host IP 随 Environment 变化重取并清空已选 §2.7） =====
   const options = ref({
     env: [] as string[],
     serverCategory: [] as string[],
@@ -97,61 +108,51 @@ export const useSearchStore = defineStore('rule-searching', () => {
   })
 
   async function loadOptions() {
-    // Host IP 虽默认收起，进页面照旧调候选接口（§2.3）
-    const [env, category, ruleResult, lockObject, callSys, ip] = await Promise.all([
-      fetchEnvList(),
-      fetchServerCategoryList(),
-      fetchRuleResultList(),
-      fetchLockObjectList(),
-      fetchCallSysList(),
-      fetchIpList(),
+    // Host IP 虽默认收起，进页面照旧调候选接口（§2.3）；单项失败降级空候选不阻断（Misc 口径）
+    const [env, category, ruleResult, lockObject, callSys, ip] = await Promise.allSettled([
+      fetchMiscEnvList(),
+      fetchMiscServerCategoryList(),
+      fetchMiscRuleResultList(),
+      fetchMiscLockObjectList(),
+      fetchMiscCallSysList(),
+      fetchMiscIpAddressList(),
     ])
-    options.value.env = env.env
-    options.value.serverCategory = category.serverCategory
-    options.value.ruleResult = ruleResult.ruleResult
-    options.value.lockObject = lockObject.lockObject
-    options.value.callSys = callSys.calledSystem
-    options.value.ipaddress = ip.ipaddress
+    if (env.status === 'fulfilled') options.value.env = env.value
+    if (category.status === 'fulfilled') options.value.serverCategory = category.value
+    if (ruleResult.status === 'fulfilled') options.value.ruleResult = ruleResult.value
+    if (lockObject.status === 'fulfilled') options.value.lockObject = lockObject.value
+    if (callSys.status === 'fulfilled') options.value.callSys = callSys.value
+    if (ip.status === 'fulfilled') options.value.ipaddress = ip.value
   }
 
   /** Environment 变化：重取 Host IP 候选并清空已选（§2.7） */
   async function reloadIpOptions(environment: string) {
-    const ip = await fetchIpList(environment || undefined)
-    options.value.ipaddress = ip.ipaddress
+    try {
+      options.value.ipaddress = await fetchMiscIpAddressList(environment || undefined)
+    } catch {
+      options.value.ipaddress = []
+    }
     filters.value.ipaddress = ''
   }
 
-  // ===== 结果列表 =====
-  const rows = ref<RuleInfoDto[]>([])
-  const total = ref(0)
-  const totalPage = ref(1)
-  const pageIndex = ref(1)
-  const pageSize = ref(20) // 默认 20，档位 20 / 50 / 100（§3.1）
-  const loading = ref(false)
-  const loadError = ref<unknown>(null)
-  /** 是否已查询过（区分「未查询引导」与「空结果」状态，§4.3 六件套） */
-  const searched = ref(false)
+  // ===== 结果表（游标逐批 500；条件在 Search 那一刻冻结，触底续批条件不变 §3.1） =====
 
-  /** 选中行：单选，翻页保留；重新 Search / 重置清空（§3.7） */
-  const selected = ref<RuleInfoDto | null>(null)
-
-  function buildParams(): RuleSearchRo | null {
-    // Server Number 只在点 Search 那一刻校验（§2.8）；非法返回 null 由调用方拦截
-    let serverId: string[] | undefined
-    if (filters.value.serverCategory) {
-      const numbers = normalizeServerNumbers(filters.value.serverNumber)
-      if (numbers === null) return null
-      if (numbers.length > 0) {
-        serverId = numbers.map((n) => `${filters.value.serverCategory}srv.${n}`)
-      }
-    }
+  /** Search 那一刻组装并冻结的查询体（null=Server Number 校验未过，调用方拦截不发请求 §2.8） */
+  function buildRo(): QueryMESRuleInfoRo | null {
     const f = filters.value
+    let serverId: string[] | undefined
+    if (f.serverCategory) {
+      const numbers = normalizeServerNumbers(f.serverNumber)
+      if (numbers === null) return null
+      if (numbers.length > 0) serverId = numbers.map((n) => `${f.serverCategory}srv.${n}`)
+    }
     return {
-      env: f.env || undefined,
+      cursor: '',
+      environment: f.env || undefined,
       serverCategory: f.serverCategory || undefined,
       serverId,
-      startTime: toApiTime(f.startTime),
-      endTime: toApiTime(f.endTime),
+      startTime: toApiTime14(f.startTime),
+      endTime: toApiTime14(f.endTime),
       ruleName: f.ruleName || undefined,
       tid: f.tid || undefined,
       eqpId: f.eqpId || undefined,
@@ -161,80 +162,55 @@ export const useSearchStore = defineStore('rule-searching', () => {
       userId: f.userId || undefined,
       errorCode: f.errorCode || undefined,
       ruleResult: f.ruleResult || undefined,
-      minCost: f.minCost,
-      maxCost: f.maxCost,
+      minRuleCost: Number(f.minCost) || 0,
+      maxRuleCost: Number(f.maxCost) || 999,
       descTime: f.descTime,
     }
   }
 
-  async function search() {
-    const params = buildParams()
-    if (!params) return false
-    return doSearch(1, params)
-  }
+  const activeRo = ref<QueryMESRuleInfoRo | null>(null)
 
-  async function changePage(page: number) {
-    const params = buildParams()
-    if (!params) return false
-    return doSearch(page, params)
-  }
+  // 游标状态逐个展开（setup store 顶层 ref → storeToRefs 可解出，模板 v-model 直绑）
+  const {
+    batchRows,
+    accumulated,
+    pageIndex,
+    pageContent,
+    loading: tableLoading,
+    loadError,
+    searchDone,
+    search: runCursorSearch,
+    retry: retryCursor,
+  } = useCursorTable<MESRuleInfoDto>((cursor) => {
+    const ro = activeRo.value
+    if (!ro) return Promise.resolve({ contents: [], cursor: '' })
+    return fetchRuleInfoPage({ ...ro, cursor })
+  })
 
-  async function changePageSize(size: number) {
-    pageSize.value = size
-    return changePage(1)
-  }
+  /** 是否已查询过（区分「未查询引导」与「空结果」状态） */
+  const searched = computed(() => activeRo.value !== null)
 
-  async function doSearch(page: number, parameters: RuleSearchRo) {
-    loading.value = true
-    loadError.value = null
-    try {
-      const req: PageRequest = { pageIndex: page, pageSize: pageSize.value, parameters }
-      const data = await fetchRuleInfoPage(req)
-      rows.value = data.data
-      total.value = data.totalSize
-      totalPage.value = data.totalPage
-      pageIndex.value = data.pageIndex
-      searched.value = true
-      return true
-    } catch (e) {
-      loadError.value = e
-      return false
-    } finally {
-      loading.value = false
-    }
+  /** 多选选中行（加载更多保留=组件 append 语义；Search/重置一律清空 §3.6） */
+  const selected = ref<MESRuleInfoDto[]>([])
+
+  function search(): boolean {
+    const ro = buildRo()
+    if (!ro) return false
+    activeRo.value = ro
+    selected.value = [] // 重新 Search 一律清空选中（§3.6）
+    runCursorSearch()
+    return true
   }
 
   /** 重置：条件区恢复进页面默认值；结果清空回未查询态；不自动查询（§2.5） */
   function reset() {
-    filters.value = {
-      env: '',
-      serverCategory: '',
-      serverNumber: '',
-      startTime: minutesAgo(60),
-      endTime: nowMinute(),
-      ruleName: '',
-      tid: '',
-      eqpId: '',
-      carrierId: '',
-      lotId: '',
-      minCost: '0',
-      maxCost: '999',
-      descTime: false,
-      ipaddress: '',
-      userId: '',
-      errorCode: '',
-      ruleResult: '',
-    }
-    rows.value = []
-    total.value = 0
-    totalPage.value = 1
-    pageIndex.value = 1
-    searched.value = false
-    loadError.value = null
-    selected.value = null
+    filters.value = defaultFilters()
+    activeRo.value = null
+    selected.value = []
+    runCursorSearch() // 清空列表回未查询态（activeRo null → 直落空批）
   }
 
-  // ===== 列设置（确认后不重查，就地重渲；本地记忆） =====
+  // ===== 列设置（确认后不重查，就地重渲；本地记忆 §3.3） =====
   const columns = ref<ColumnSettings>(loadColumns())
 
   function applyColumns(next: ColumnSettings) {
@@ -255,21 +231,21 @@ export const useSearchStore = defineStore('rule-searching', () => {
     options,
     loadOptions,
     reloadIpOptions,
-    rows,
-    total,
-    totalPage,
-    pageIndex,
-    pageSize,
-    loading,
-    loadError,
     searched,
     selected,
     search,
-    changePage,
-    changePageSize,
     reset,
     columns,
     applyColumns,
     dynamicColumns,
+    // 游标表状态（useCursorTable 展开件；Export 用 accumulated，重试用 retryCursor）
+    batchRows,
+    accumulated,
+    pageIndex,
+    pageContent,
+    tableLoading,
+    loadError,
+    searchDone,
+    retryCursor,
   }
 })

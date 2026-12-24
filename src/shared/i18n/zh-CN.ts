@@ -89,6 +89,7 @@ export default {
     timeOrder: '开始时间不能晚于结束时间',
     timeSpan: '时间范围不能超过 1 天',
     timeSpanDays: '时间范围不能超过 {days} 天',
+    timeSpanHours: '时间范围不能超过 {hours} 小时',
     starInvalid: '仅支持结尾一个 *（前缀匹配），开头 / 中间的 * 不合法',
     minMax: 'Min 不能大于 Max',
     numberRange: '请输入 {min} ~ {max} 的数值',

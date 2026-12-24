@@ -148,8 +148,8 @@ async function onDelete(row: ServerHangConfigDto) {
           <FvTableHeader :title="t('config.columns.endLineLike')" data-key="endLineLike" />
           <FvTableHeader :title="t('config.columns.hangReason')" data-key="hangReason" />
           <FvTableHeader :title="t('config.columns.enabled')" data-key="enabled" header-type="switch" />
-          <FvTableHeader :title="t('config.columns.lastUpdatedAt')" data-key="lastUpdatedAt" />
-          <FvTableHeader :title="t('config.columns.lastUpdatedBy')" data-key="lastUpdatedBy" />
+          <FvTableHeader :title="t('config.columns.lastUpdatedTime')" data-key="lastUpdatedTime" />
+          <FvTableHeader :title="t('config.columns.lastUpdatedUser')" data-key="lastUpdatedUser" />
           <FvTableHeader header-type="action" :actions="['edit', 'delete']" />
         </FvTable>
       </div>

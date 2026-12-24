@@ -1,6 +1,6 @@
 import { registerMock } from '@/shared/api/mock'
 
-import { decodeCursor, encodeCursor, msToWireDate, ok, round, seededRand, wireToMs } from './perfMockUtils'
+import { decodeCursor, encodeCursor, msToWireDate, ok, round, secToMs, seededRand, wireToMs } from './perfMockUtils'
 
 import type { CursorPageDto } from '../types/types'
 import type { MESRuleDailySummaryDto, QueryMESRuleDailySummaryRo } from '../types/ruleDailyTypes'
@@ -11,6 +11,9 @@ import type { MESRuleDailySummaryDto, QueryMESRuleDailySummaryRo } from '../type
  * 覆盖窗口内全部天（无数据天也给 0 请求行？否——doc 口径「一行=某 Rule 某天」按聚合出，
  * Mock 对全窗口逐日出数）；游标逐批 40（后端定批数、前端不传——Mock 自选可验证多批）。
  */
+
+/** 出站转毫秒的耗时字段（日报聚合行）；count 不转 */
+const DAILY_COST_KEYS = ['sum', 'average', 'min', 'max', 'p98', 'p95', 'p90', 'p50'] as const
 
 /** 每批条数（后端定；doc 接口未给具体值，Mock 取 40 演练游标） */
 const BATCH = 40
@@ -65,7 +68,7 @@ registerMock('POST', '/telemetry-hub/api/v1/perf_report/rule_daily/page', (ctx) 
   const batch = rows.slice(offset, offset + BATCH)
   const next = offset + batch.length
   const data: CursorPageDto<MESRuleDailySummaryDto> = {
-    contents: batch,
+    contents: batch.map((r) => secToMs(r, DAILY_COST_KEYS)), // 出站说 wire：耗时字段毫秒（内部按秒生成）
     cursor: next < rows.length ? encodeCursor(next) : '',
   }
   return ok(data)

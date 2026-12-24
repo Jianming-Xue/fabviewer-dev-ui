@@ -31,6 +31,10 @@ import { exportRowsToExcel } from '../utils/excel'
 
 /** 跨度上限（doc 02 §2.4：≤ 30 天，同 doc 01/04/05） */
 const MAX_SPAN_DAYS = 30
+/** 8 个耗时列字段（秒；列序固定 Sum→P50，模板 v-for 渲染） */
+const COST_COLS = ['sum', 'average', 'min', 'max', 'p98', 'p95', 'p90', 'p50'] as const
+/** 耗时列显示：秒、3 位小数（ServerRuleReportView.fmt 同口径） */
+const fmt = (v: number | undefined): string => (v == null ? '' : (Math.round(v * 1000) / 1000).toString())
 
 const { t } = useI18n()
 
@@ -340,14 +344,19 @@ const searchDone = computed(() => searched.value && !loading.value && cursorNext
           <FvTableHeader :title="t('perfReport.ruleDaily.col.date')" data-key="date" />
           <FvTableHeader :title="t('perfReport.ruleDaily.col.ruleName')" data-key="ruleName" />
           <FvTableHeader :title="t('perfReport.ruleDaily.col.count')" data-key="count" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.sum')" data-key="sum" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.average')" data-key="average" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.min')" data-key="min" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.max')" data-key="max" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.p98')" data-key="p98" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.p95')" data-key="p95" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.p90')" data-key="p90" align="end" />
-          <FvTableHeader :title="t('perfReport.ruleDaily.col.p50')" data-key="p50" align="end" />
+          <!-- 8 个耗时列（秒）：fmt 3 位小数（真实后端 average 为完整浮点，2026-12-23 联调；ServerRuleReportView 同口径） -->
+          <FvTableHeader
+            v-for="k in COST_COLS"
+            :key="k"
+            :title="t(`perfReport.ruleDaily.col.${k}`)"
+            :data-key="k"
+            header-type="custom"
+            align="end"
+          >
+            <template #default="{ item }">
+              {{ fmt((item as MESRuleDailySummaryDto)[k]) }}
+            </template>
+          </FvTableHeader>
         </FvTable>
         <div class="prd-result__foot">
           <span v-if="searchDone" class="prd-done">{{ t('perfReport.ruleDaily.searchDone') }}</span>

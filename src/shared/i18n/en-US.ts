@@ -89,6 +89,7 @@ export default {
     timeOrder: 'Start time cannot be later than end time',
     timeSpan: 'Time range cannot exceed 1 day',
     timeSpanDays: 'Time range cannot exceed {days} days',
+    timeSpanHours: 'Time range cannot exceed {hours} hours',
     starInvalid:
       'Only one trailing * (prefix match) is allowed; * at the start or middle is invalid',
     minMax: 'Min cannot be greater than Max',

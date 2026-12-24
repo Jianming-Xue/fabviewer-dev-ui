@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { showOpError } from '@/shared/api/opError'
+import { usePermissionStore } from '@/app/stores/permission'
 import { useModalDialog } from '@/shared/dialog/useModalDialog'
 import { useAlertToast } from '@/shared/toast/useAlertToast'
 import { openInteractiveDialog } from '@/shared/dialog/openInteractiveDialog'
 import FvTable from '@/shared/components/FvTable.vue'
-import FvTableHeader from '@/shared/components/FvTableHeader.vue'
+import FvTableHeader, { type FvTableActionName } from '@/shared/components/FvTableHeader.vue'
 import FvCard from '@/shared/components/FvCard.vue'
 import FvAlertStrip from '@/shared/components/FvAlertStrip.vue'
 import FvTextInput from '@/shared/components/FvTextInput.vue'
@@ -21,6 +22,7 @@ import {
   deleteLogMonitorCfg,
   fetchLogMonitorCfgDetail,
   fetchLogMonitorCfgPage,
+  toggleLogMonitorCfgState,
 } from '@/api/telemetry-hub/requests/logMonitorCfgRequest'
 
 import type { LogMonitorCfgDto } from '@/api/telemetry-hub/types/logMonitorCfgTypes'
@@ -35,12 +37,33 @@ import type { LogMonitorCfgDto } from '@/api/telemetry-hub/types/logMonitorCfgTy
  * Priority 色标徽标（P1 红/P2 橙/P3 黄/P4 灰）。
  * 新增/编辑走 dialogs/LogMonitorCfgEditDialog（两 Tab，openInteractiveDialog 打开）：
  * 编辑先经 detail 接口取整条回填（NotFound→报错+重拉）；新增成功回第 1 页重拉、编辑成功就地换行；
- * 保存成功 toast「下次配置加载生效」（文档 §3.3）；删除 Warning 确认框（非立即生效+告警保留口径）。
+ * 保存成功 toast；删除 Warning 确认框（告警保留口径）。
+ * 2026-12-23 真实后端联调对齐文档 v1.1.0（2026-11-23~25 改版，晚于本页 11-10 实现）：
+ * ① 审计出参更名 lastUpdatedTime/lastUpdatedUser；② Enabled 开关列（Environment/Item 之后）——Warning
+ * 确认后调 state 接口、成功按 item+environment 原地刷新该行、取消/失败回拨；③ 权限改「菜单 + 三动作」
+ * （Create/Update/Delete；Update 兼管开关）——受控按钮按权限显隐（角色页定稿）、开关无权禁用；
+ * ④ 提交/启停/删除的提示不再写「不是立即生效」（运行时每轮重读配置、下一轮生效）。
  * 取数失败：FvAlertStrip 错误条+重试（ResultTable 同口径）。
  */
 const { t } = useI18n()
 const dialog = useModalDialog()
 const toast = useAlertToast()
+
+/* ===== 权限（文档 v1.1.0 §3.1：菜单 + 三动作；读类进入菜单即可） ===== */
+const permission = usePermissionStore()
+const FEATURE_URL = '/monitor-alarm/log-monitor/config'
+const can = (id: string) => permission.hasControl(FEATURE_URL, id)
+const canCreate = computed(() => can('monitor-alarm.log-monitor.config.create'))
+const canUpdate = computed(() => can('monitor-alarm.log-monitor.config.update'))
+const canDelete = computed(() => can('monitor-alarm.log-monitor.config.delete'))
+/** 受控按钮按控件权限显隐（角色页用户定稿）：查看不控权恒在 */
+const rowActions = computed<FvTableActionName[]>(() => {
+  const out: FvTableActionName[] = []
+  if (canUpdate.value) out.push('edit')
+  out.push('view')
+  if (canDelete.value) out.push('delete')
+  return out
+})
 
 /* ===== 查询条件（点查询/Enter 才生效，输入过程不触发） ===== */
 const keyword = ref('')
@@ -138,7 +161,31 @@ async function onView(row: LogMonitorCfgDto) {
   )
 }
 
-/* ===== 删除：Warning 确认框（非立即生效——待告警服务下次配置加载；已产生告警永久保留） ===== */
+/* ===== 启停开关（文档 v1.1.0 §3.2 / §4.1-7）：FvTable 先写回行再抛 switch-change；Warning 确认后才调
+ * state——取消/失败回拨该格；成功用出参整行按 item+environment 原地刷新（含开关与两个审计列），不重跑 page ===== */
+async function onSwitchChange({ item, value }: { item: LogMonitorCfgDto; key: string; value: boolean }) {
+  const prev = !value
+  const okToggle = await dialog.confirm({
+    title: t(value ? 'monitorAlarm.logMonitor.warn.enableTitle' : 'monitorAlarm.logMonitor.warn.disableTitle'),
+    message: t(value ? 'monitorAlarm.logMonitor.warn.enableMsg' : 'monitorAlarm.logMonitor.warn.disableMsg'),
+    okText: t('common.confirm'),
+    tone: 'warning',
+  })
+  if (!okToggle) {
+    item.enabled = prev
+    return
+  }
+  try {
+    const updated = await toggleLogMonitorCfgState(item.item, item.environment, value)
+    rows.value = rows.value.map((r) => (sameKey(r, updated) ? updated : r))
+    if (selected.value && sameKey(selected.value, updated)) selected.value = updated
+  } catch (e) {
+    item.enabled = prev
+    showOpError(e)
+  }
+}
+
+/* ===== 删除：Warning 确认框（运行时下一轮生效；已产生告警永久保留） ===== */
 async function onDelete(row: LogMonitorCfgDto) {
   const okDel = await dialog.confirm({
     title: t('common.delete'),
@@ -197,10 +244,11 @@ async function onDelete(row: LogMonitorCfgDto) {
           :data="rows"
           :loading="loading"
           :page-content="pageContent"
-          :insert="onInsert"
+          :insert="canCreate ? onInsert : undefined"
           refresh
           select-mode="single"
           @refresh="loadPage()"
+          @switch-change="onSwitchChange"
           @view="onView"
           @edit="onEdit"
           @delete="onDelete"
@@ -214,6 +262,13 @@ async function onDelete(row: LogMonitorCfgDto) {
               </span>
             </template>
           </FvTableHeader>
+          <!-- Enabled：启停开关（文档 v1.1.0 第 3 列）；无 Update 权限整列禁用（禁用态而非隐藏） -->
+          <FvTableHeader
+            :title="t('monitorAlarm.logMonitor.columns.enabled')"
+            data-key="enabled"
+            header-type="switch"
+            :header-disabled="!canUpdate"
+          />
           <!-- Description：溢出截断悬停全文；空=空白 -->
           <FvTableHeader :title="t('monitorAlarm.logMonitor.columns.description')" data-key="description" header-type="custom">
             <template #default="{ item }">
@@ -274,9 +329,9 @@ async function onDelete(row: LogMonitorCfgDto) {
               <AlarmPriorityBadge :priority="(item as LogMonitorCfgDto).priority" />
             </template>
           </FvTableHeader>
-          <FvTableHeader :title="t('monitorAlarm.logMonitor.columns.lastUpdatedBy')" data-key="lastUpdatedBy" />
-          <FvTableHeader :title="t('monitorAlarm.logMonitor.columns.lastUpdatedAt')" data-key="lastUpdatedAt" />
-          <FvTableHeader header-type="action" :actions="['view', 'edit', 'delete']" />
+          <FvTableHeader :title="t('monitorAlarm.logMonitor.columns.lastUpdatedUser')" data-key="lastUpdatedUser" />
+          <FvTableHeader :title="t('monitorAlarm.logMonitor.columns.lastUpdatedTime')" data-key="lastUpdatedTime" />
+          <FvTableHeader header-type="action" :actions="rowActions" />
         </FvTable>
       </div>
     </FvCard>

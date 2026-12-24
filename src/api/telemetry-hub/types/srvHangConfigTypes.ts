@@ -9,8 +9,8 @@ export interface ServerHangConfigDto {
   startLineLike: string
   endLineLike: string
   enabled: boolean
-  lastUpdatedAt: string
-  lastUpdatedBy: string
+  lastUpdatedTime: string
+  lastUpdatedUser: string
 }
 
 /** Confirm 提交体：新增 id=null，编辑 id=选中行 id（§4.3；enabled 不入参，新增默认值由后端定） */

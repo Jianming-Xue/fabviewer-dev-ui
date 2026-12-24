@@ -7,6 +7,21 @@ import type { TelemetryReplyDto } from '../types/types'
  * 仅三个 perfReport mock 文件消费，不注册任何 handler。
  */
 
+/** 耗时出站（Mock 扮演后端说 wire）：后端出参耗时一律回**毫秒**、前端换算成秒（后端 2026-12-11
+ *  用户定稿，2026-12-23 真实后端实测；产品文档写「秒」为滞后）。Mock 内部仍按秒生成（数值直观），
+ *  出站把 keys 指明的耗时字段 ×1000，costBreakDown[].summary 同步；比率 / 计数字段不动 */
+export function secToMs<T extends object>(row: T, keys: readonly string[]): T {
+  const out = { ...row } as Record<string, unknown>
+  for (const k of keys) {
+    const v = out[k]
+    if (typeof v === 'number') out[k] = v * 1000
+  }
+  if (Array.isArray(out.costBreakDown)) {
+    out.costBreakDown = (out.costBreakDown as { summary: number }[]).map((b) => ({ ...b, summary: b.summary * 1000 }))
+  }
+  return out as T
+}
+
 export const ok = <T>(data: T): TelemetryReplyDto<T> => ({ code: 'OK', success: true, errMsg: '', data, txId: '' })
 export const fail = (errMsg: string): TelemetryReplyDto<null> => ({ code: 'FAIL', success: false, errMsg, data: null, txId: '' })
 

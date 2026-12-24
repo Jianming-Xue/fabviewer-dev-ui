@@ -1,17 +1,22 @@
-/** Rule Searching module dictionary (MES Rule info search) */
+/** Rule Searching module dictionary (module 1 log searching & analysis: feature 1 MES Rule info + feature 2 analysis + feature 3 raw log download) */
 export default {
   ruleSearch: {
     nav: {
       root: 'Log Searching',
-      rootDesc: 'Search MES Rule info from ingested block logs',
+      rootDesc: 'Log searching & analysis: MES Rule info / effectiveness analysis / raw log download',
       label: 'MES Rule Info Searching',
       labelDesc: 'Search Rule info from ingested MES block logs by criteria',
+      analysis: 'MES Rule Analysis',
+      analysisDesc: 'Source / Target dual-zone search with request-message and full-log comparison',
+      rawLog: 'Raw Log Download',
+      rawLogDesc: 'File-level search, multi-select and download as zip',
     },
     control: {
-      export: 'Export',
-      ruleLog: 'Rule Log dialog',
-      fullLog: 'Full Log download',
-      columns: 'Column settings',
+      /** Three download action permission points (doc 01/02/03 §1.1); read-only actions need none */
+      downloadRawLog: 'Raw Log download',
+      downloadAllLog: 'Full download in dialog',
+      analysisDownloadAllLog: 'Download Rule log in comparison',
+      downloadOriginalLog: 'Raw log download',
     },
     filter: {
       env: 'Environment',
@@ -58,10 +63,18 @@ export default {
       notSearched: 'Enter criteria and click Search',
       emptyTitle: 'No data',
       errorTitle: 'Search failed',
+      loadFailed: 'Load failed · click to retry',
     },
     buttons: {
       ruleLog: 'Rule Log',
-      fullLog: 'Full Log',
+      rawLog: 'Raw Log',
+      export: 'Export',
+      search: 'Search',
+      deepSearch: 'Deep Search',
+      compare: 'Compare Rule Info',
+      downloadRuleInfo: 'Download Rule Info',
+      download: 'Download',
+      sameAs: 'Same {field}',
     },
     drawer: {
       hideable: 'Hideable columns',
@@ -86,5 +99,27 @@ export default {
       disabledTip: 'Server Hang data is not ingested yet; enabled once available',
     },
     exportName: 'RuleInfo',
+    analysis: {
+      sourceTitle: 'Source (problem sample)',
+      targetTitle: 'Target (baseline)',
+      compareTitle: 'Rule Info Comparison',
+      leftHeader: 'Source',
+      rightHeader: 'Target',
+      keyHeader: 'Key',
+      targetGatedTip: 'Target section enables after selecting one Source row',
+      parseFailed: 'First-line parse failed (incomplete structure)',
+      syncReleased: 'One side finished at bottom; scroll sync released',
+      firstLineBox: 'Request message comparison',
+      fullLogBox: 'Full log comparison',
+      sourceExportName: 'Source_RuleInfo',
+      targetExportName: 'Target_RuleInfo',
+      targetEmpty: 'No baseline row selected',
+    },
+    rawLog: {
+      fileName: 'File Name',
+      total: '{n} files in total',
+      downloadTip: 'Up to 10 files per download',
+      listFailed: 'Search failed',
+    },
   },
 }

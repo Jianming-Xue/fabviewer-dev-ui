@@ -18,6 +18,7 @@ export interface QueryMESServerRulePerRo {
 }
 
 /** 接口 1 出参行 · 一个 `Server Category + Rule Name` 聚合 */
+/** 上表聚合行（耗时字段 UI=秒；wire=毫秒，请求层入站 ÷1000——后端 2026-12-11 用户定稿） */
 export interface MESServerRulePerDto {
   serverCategory: string
   ruleName: string
@@ -101,6 +102,7 @@ export interface QueryMESServerRulePerTop500Ro {
 }
 
 /** 接口 4 出参行 · 一个耗时 Top 块文档（单 Rule 明细） */
+/** Top500 明细行（costTime/mesCostTime/costBreakDown[].summary UI=秒；wire=毫秒，请求层入站 ÷1000） */
 export interface MESServerRulePerTop500Dto {
   /** 块 START_TIME（14 位 wire） */
   startTime: string

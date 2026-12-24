@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 
 import FvCheckbox from '@/shared/components/FvCheckbox.vue'
+import FvTextSelect from '@/shared/components/FvTextSelect.vue'
 import FvNormalButton from '@/shared/components/FvNormalButton.vue'
 import FvPrimaryButton from '@/shared/components/FvPrimaryButton.vue'
 
@@ -11,7 +12,7 @@ import { useSearchStore, type ColumnSettings } from '../stores/search'
 
 /**
  * 列设置抽屉（§3.3）：右侧 400px；
- * 确认后不重新查询 —— 按当前页已有数据就地重渲列；勾选本地记忆。
+ * 确认后不重新查询 —— 按已加载全部行就地重渲列；勾选本地记忆。
  */
 const { t } = useI18n()
 const store = useSearchStore()
@@ -59,26 +60,10 @@ function confirm() {
       <FvCheckbox v-model="draft.showExecStatus" :label="t('ruleSearch.columns.execStatus')" />
 
       <div class="text-body-2 text-medium-emphasis mt-4 mb-2">{{ t('ruleSearch.drawer.lockObject') }}</div>
-      <v-select
-        v-model="draft.lockObjects"
-        :items="options.lockObject"
-        :placeholder="t('common.noRestriction')"
-        multiple
-        chips
-        closable-chips
-        hide-details
-      />
+      <FvTextSelect v-model="draft.lockObjects" :items="options.lockObject" mode="multiple" />
 
       <div class="text-body-2 text-medium-emphasis mt-4 mb-2">{{ t('ruleSearch.drawer.callSys') }}</div>
-      <v-select
-        v-model="draft.callSys"
-        :items="options.callSys"
-        :placeholder="t('common.noRestriction')"
-        multiple
-        chips
-        closable-chips
-        hide-details
-      />
+      <FvTextSelect v-model="draft.callSys" :items="options.callSys" mode="multiple" />
 
       <v-spacer />
       <div class="d-flex justify-end ga-3 mt-6">

@@ -3,9 +3,10 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { showOpError } from '@/shared/api/opError'
+import { usePermissionStore } from '@/app/stores/permission'
 import { useModalDialog } from '@/shared/dialog/useModalDialog'
 import FvTable from '@/shared/components/FvTable.vue'
-import FvTableHeader from '@/shared/components/FvTableHeader.vue'
+import FvTableHeader, { type FvTableActionName } from '@/shared/components/FvTableHeader.vue'
 import FvCard from '@/shared/components/FvCard.vue'
 import FvAlertStrip from '@/shared/components/FvAlertStrip.vue'
 import FvTextInput from '@/shared/components/FvTextInput.vue'
@@ -18,6 +19,7 @@ import {
   createSrvHangMonitorCfg,
   deleteSrvHangMonitorCfg,
   fetchSrvHangMonitorCfgList,
+  toggleSrvHangMonitorCfgState,
   updateSrvHangMonitorCfg,
 } from '@/api/telemetry-hub/requests/srvHangMonitorCfgRequest'
 import { fetchMiscEnvList, fetchPriorityList } from '@/api/telemetry-hub/requests/systemMiscRequest'
@@ -31,7 +33,7 @@ import type {
 /**
  * 模块2 · 03 MES 服务挂起监控配置（文档 2026-11-10 配置侧定稿，同日前端实现）：
  * 环境级阈值（MaxDelay=日志断流秒数→Server Hang；MaxRuleCost=单 Rule 写日志秒数→Endless Rule）
- * + 优先级 + 通知配置。无 Enabled 字段——「配置即启用」；environment 唯一键（一行一环境）。
+ * + 优先级 + 通知配置；environment 唯一键（一行一环境）。
  * 单页两卡纵排（文档 §3.2，**非弹窗**）：
  * - 上表格卡：list 全量无分页（env 升序归后端），工具行刷新+New；6 列（阈值带 s 后缀、
  *   Priority 色标徽标）；操作列 修改/查看/删除；
@@ -40,11 +42,31 @@ import type {
  * 四态机（文档 §3.3 核心交互）：idle=全禁用（含确认）仅取消可点、值清空；add=清空+启用、
  * Environment 可选；edit=**list 行数据直接回填**（含 alarmCfg，无 detail 接口）、Environment 锁定；
  * view=回填+全禁用。取消=清空回 idle（无二次确认，文档口径）；确认=左区 v-form + 编辑器 validate()
- * 双校验（仅行内红字、不弹全局），成功 POST/PUT → **重拉 list** 回 idle（无 toast，文档口径）；
- * 删除 Warning 确认框（非立即生效——待告警服务下次配置加载；已产生告警保留）。
+ * 双校验（仅行内红字、不弹全局），Warning 确认后 POST/PUT → **重拉 list** 回 idle（无 toast，文档口径）；
+ * 删除 Warning 确认框（已产生告警保留）。
+ * 2026-12-23 真实后端联调对齐文档 v1.1.0（2026-11-23~25 改版，晚于本页 11-10 实现）：
+ * ① 审计出参更名 lastUpdatedTime/lastUpdatedUser；② 新增 Enabled 开关列（Environment 之后）——原「配置即启用」
+ * 口径退役；Warning 确认后调 state 接口、成功按 environment 原地刷新该行、取消/失败回拨；③ 权限改「菜单 +
+ * 三动作」（Create/Update/Delete；Update 兼管开关）；④ 提交前先弹 Warning 确认；提示不再写「不是立即生效」。
  */
 const { t } = useI18n()
 const dialog = useModalDialog()
+
+/* ===== 权限（文档 v1.1.0 §3.1：菜单 + 三动作；读类进入菜单即可） ===== */
+const permission = usePermissionStore()
+const FEATURE_URL = '/monitor-alarm/srv-hang-monitor/config'
+const can = (id: string) => permission.hasControl(FEATURE_URL, id)
+const canCreate = computed(() => can('monitor-alarm.srv-hang-monitor.config.create'))
+const canUpdate = computed(() => can('monitor-alarm.srv-hang-monitor.config.update'))
+const canDelete = computed(() => can('monitor-alarm.srv-hang-monitor.config.delete'))
+/** 受控按钮按控件权限显隐（角色页用户定稿）：查看不控权恒在 */
+const rowActions = computed<FvTableActionName[]>(() => {
+  const out: FvTableActionName[] = []
+  if (canUpdate.value) out.push('edit')
+  out.push('view')
+  if (canDelete.value) out.push('delete')
+  return out
+})
 
 /* ===== 表格区（list 全量无分页） ===== */
 const rows = ref<ServerHangMonitorCfgDto[]>([])
@@ -182,13 +204,24 @@ const priorityModel = computed<string | undefined>({
   },
 })
 
-/** 确认：左区+通知编辑器双校验（仅行内红字）→ 新增 POST / 编辑 PUT → 成功重拉 list 回 idle（无 toast，文档口径） */
+/** 确认：左区+通知编辑器双校验（仅行内红字）→ Warning 确认 → 新增 POST / 编辑 PUT → 成功重拉 list 回 idle（无 toast，文档口径） */
 async function confirm() {
   if (saving.value || disabled.value) return
   const { valid } = await formRef.value.validate()
   if (!valid) return
   const alarmOk = await editorRef.value?.validate()
   if (!alarmOk) return
+  // 提交前 Warning 确认（文档 v1.1.0 §3.3，2026-12-23 联调对齐：与开关 / 删除同款）——确认才提交、取消卡片不动
+  const adding = mode.value === 'add'
+  const okSubmit = await dialog.confirm({
+    title: t('monitorAlarm.srvHangMonitor.warn.submitTitle'),
+    message: t(
+      adding ? 'monitorAlarm.srvHangMonitor.warn.submitCreateMsg' : 'monitorAlarm.srvHangMonitor.warn.submitUpdateMsg',
+    ),
+    okText: t('common.confirm'),
+    tone: 'warning',
+  })
+  if (!okSubmit) return
   saving.value = true
   const input: ServerHangMonitorCfgRo = {
     environment: form.environment,
@@ -198,7 +231,7 @@ async function confirm() {
     alarmCfg: { ...alarmDraft.value },
   }
   try {
-    if (mode.value === 'add') await createSrvHangMonitorCfg(input)
+    if (adding) await createSrvHangMonitorCfg(input)
     else await updateSrvHangMonitorCfg(input)
     cancel() // 回 idle（清空+全禁用）
     await loadList()
@@ -210,7 +243,32 @@ async function confirm() {
   }
 }
 
-/* ===== 删除：Warning 确认框（非立即生效+告警保留，文案与文档01 同口径） ===== */
+/* ===== 启停开关（文档 v1.1.0 §3.2 / §4.1-5）：FvTable 先写回行再抛 switch-change；Warning 确认后才调
+ * state——取消/失败回拨该格；成功用出参整行按 environment 原地刷新（含开关与两个审计列），不重跑 list ===== */
+async function onSwitchChange({ item, value }: { item: ServerHangMonitorCfgDto; key: string; value: boolean }) {
+  const prev = !value
+  const okToggle = await dialog.confirm({
+    title: t(value ? 'monitorAlarm.srvHangMonitor.warn.enableTitle' : 'monitorAlarm.srvHangMonitor.warn.disableTitle'),
+    message: t(value ? 'monitorAlarm.srvHangMonitor.warn.enableMsg' : 'monitorAlarm.srvHangMonitor.warn.disableMsg'),
+    okText: t('common.confirm'),
+    tone: 'warning',
+  })
+  if (!okToggle) {
+    item.enabled = prev
+    return
+  }
+  try {
+    const updated = await toggleSrvHangMonitorCfgState(item.environment, value)
+    rows.value = rows.value.map((r) => (r.environment === updated.environment ? updated : r))
+    // 编辑卡正开着这一行：选中引用跟上表内最新对象（卡片值不动——enabled 不进卡片）
+    if (selected.value?.environment === updated.environment) selected.value = updated
+  } catch (e) {
+    item.enabled = prev
+    showOpError(e)
+  }
+}
+
+/* ===== 删除：Warning 确认框（告警保留，文案与文档01 同口径） ===== */
 async function onDelete(row: ServerHangMonitorCfgDto) {
   const okDel = await dialog.confirm({
     title: t('common.delete'),
@@ -249,15 +307,23 @@ async function onDelete(row: ServerHangMonitorCfgDto) {
           v-model:selected="selected"
           :data="rows"
           :loading="loading"
-          :insert="onInsert"
+          :insert="canCreate ? onInsert : undefined"
           refresh
           select-mode="single"
           @refresh="loadList()"
+          @switch-change="onSwitchChange"
           @edit="enterEdit"
           @view="enterView"
           @delete="onDelete"
         >
           <FvTableHeader :title="t('monitorAlarm.srvHangMonitor.columns.environment')" data-key="environment" />
+          <!-- Enabled：启停开关（文档 v1.1.0 第 2 列；停用行仍留在列表）；无 Update 权限整列禁用（禁用态而非隐藏） -->
+          <FvTableHeader
+            :title="t('monitorAlarm.srvHangMonitor.columns.enabled')"
+            data-key="enabled"
+            header-type="switch"
+            :header-disabled="!canUpdate"
+          />
           <!-- 阈值列：数值 + s 后缀（文档 §3.2） -->
           <FvTableHeader :title="t('monitorAlarm.srvHangMonitor.columns.maxDelay')" data-key="maxDelay" header-type="custom">
             <template #default="{ item }">
@@ -278,9 +344,9 @@ async function onDelete(row: ServerHangMonitorCfgDto) {
               <AlarmPriorityBadge :priority="(item as ServerHangMonitorCfgDto).priority" />
             </template>
           </FvTableHeader>
-          <FvTableHeader :title="t('monitorAlarm.srvHangMonitor.columns.lastUpdatedBy')" data-key="lastUpdatedBy" />
-          <FvTableHeader :title="t('monitorAlarm.srvHangMonitor.columns.lastUpdatedAt')" data-key="lastUpdatedAt" />
-          <FvTableHeader header-type="action" :actions="['edit', 'view', 'delete']" />
+          <FvTableHeader :title="t('monitorAlarm.srvHangMonitor.columns.lastUpdatedUser')" data-key="lastUpdatedUser" />
+          <FvTableHeader :title="t('monitorAlarm.srvHangMonitor.columns.lastUpdatedTime')" data-key="lastUpdatedTime" />
+          <FvTableHeader header-type="action" :actions="rowActions" />
         </FvTable>
       </div>
     </FvCard>

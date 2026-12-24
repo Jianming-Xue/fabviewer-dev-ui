@@ -14,15 +14,16 @@ import FvCard from '@/shared/components/FvCard.vue'
 import FvSearchButton from '@/shared/components/FvSearchButton.vue'
 import FvTextSelect from '@/shared/components/FvTextSelect.vue'
 import FvTimer from '@/shared/components/FvTimer.vue'
-import { minutesAgo, nowMinute, toApiTime14, validateTimeRange } from '@/shared/utils/time'
+import { minutesAgo, nowMinute, toApiTime14, validateTimeRangeHours } from '@/shared/utils/time'
 
 import ChartPanel from '../components/ChartPanel.vue'
 import { createSeriesChart, type SeriesChartController } from '../components/useSeriesChart'
 import { wire14ToMs, type BucketPoint } from '../components/useTimeBucket'
 import type { EChartsInstance } from '../utils/echarts'
 
-/** 跨度上限（doc 04 §2.4：≤ 30 天） */
-const MAX_SPAN_DAYS = 30
+/** 跨度上限：1 小时（后端 txnLoadingWindow 同口径、取等号合规；文档写「≤ 30 天」为滞后——
+ *  2026-12-23 真实后端联调对齐，超限由后端报 InvalidParameterValue） */
+const MAX_SPAN_HOURS = 1
 
 const { t } = useI18n()
 
@@ -39,7 +40,7 @@ const canZoomOut = ref(false)
 const option = shallowRef<unknown>()
 let ctrl: SeriesChartController | undefined
 
-const timeIssues = computed(() => validateTimeRange(start.value, end.value, MAX_SPAN_DAYS))
+const timeIssues = computed(() => validateTimeRangeHours(start.value, end.value, MAX_SPAN_HOURS))
 function issueMsg(field: 'start' | 'end'): string[] {
   return timeIssues.value
     .filter((i) => i.field === field || i.field === 'both')

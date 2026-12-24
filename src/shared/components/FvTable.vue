@@ -143,11 +143,17 @@ function guardActions(actions: FvTableAction[], moreMenu: FvTableMenuItem[] | un
   return actions.filter((a) => a !== 'more')
 }
 
-/** 收集 FvTableHeader 声明 → 列定义（2026-12-15：展开 v-for Fragment——动态列 FvTableHeader 支持） */
-const columns = computed<ColDef[]>(() => {
-  const vnodes = (slots.default?.() ?? []).flatMap((v) =>
-    v.type === Fragment && Array.isArray(v.children) ? (v.children as VNode[]) : [v],
+/** 收集 FvTableHeader 声明 → 列定义（2026-12-15：展开 v-for Fragment——动态列 FvTableHeader 支持；
+    2026-12-16 递归展开——`<template v-for>` 内再挂 v-if/v-else-if 链时编译产物是嵌套 Fragment，
+    单层 flatMap 漏收全部条件列，模块 1 结果表实爆） */
+function flattenHeaderVnodes(vnodes: VNode[]): VNode[] {
+  return vnodes.flatMap((v) =>
+    v.type === Fragment && Array.isArray(v.children) ? flattenHeaderVnodes(v.children as VNode[]) : [v],
   )
+}
+
+const columns = computed<ColDef[]>(() => {
+  const vnodes = flattenHeaderVnodes(slots.default?.() ?? [])
   return vnodes
     .filter((v): v is VNode & { props: Record<string, unknown> } => v.type === FvTableHeader && !!v.props)
     .map((v) => {
@@ -381,6 +387,10 @@ const sizeOptions = computed(() =>
    （前者占列宽、后者 scrollHeight±1px 振荡=跳动根因）；边界回弹由 overscroll-behavior:none 抑制 ===== */
 const rootRef = ref<HTMLElement>()
 let wrapperEl: HTMLElement | null = null
+
+/** 滚动容器出口（2026-12-16）：功能 2 双表横向滚动同步用——页面拿 wrapper 元素自挂 scroll 监听，
+    只同步 scrollLeft（纵向各滚各的）；内部 wrapperEl 由 syncWrapperRef 自愈刷新，getter 恒取最新 */
+defineExpose({ getScrollEl: (): HTMLElement | null => wrapperEl ?? rootRef.value?.querySelector('.v-table__wrapper') ?? null })
 
 let lastScrollLeft = 0
 function onWrapperScroll() {

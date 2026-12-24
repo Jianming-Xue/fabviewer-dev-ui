@@ -117,8 +117,12 @@ registerMock('GET', '/security-management/api/v1/auth/permissions', ({ params })
       'Function:/security', // 模块级放行（用户和安全管理）
       'Function:/config', // 模块级放行（系统管理）
       'Function:/monitor-alarm', // 模块级放行（监控告警，2026-11-11 模块搬迁新增）
+      'Control:/monitor-alarm/log-monitor/config', // 功能级通配：关键字监控配置页三动作（含 Enabled 启停开关，2026-12-23 对齐文档 v1.1.0）
+      'Control:/monitor-alarm/srv-hang-monitor/config', // 功能级通配：挂起监控配置页三动作（含 Enabled 启停开关，2026-12-23 对齐文档 v1.1.0）
       'Function:/performance-report', // 模块级放行（性能报告，2026-12-15 模块3 立项新增）
-      'Control:/log-searching/mes-rule-info', // 功能级通配：检索页全部控件
+      'Control:/log-searching/mes-rule-info', // 功能级通配：检索页全部控件（含 DownloadRawLog/DownloadAllLog 下载点）
+      'Control:/log-searching/rule-analysis', // 功能级通配：实效分析页全部控件（含 DownloadAllLog，2026-12-16 模块1 三页立项）
+      'Control:/log-searching/raw-log-download', // 功能级通配：原始日志下载页全部控件（含 DownloadOriginalLog）
       'Control:/security/roles', // 功能级通配：角色页全部控件
       'Control:/security/users', // 功能级通配：用户页全部控件
       'Control:/security/login-policy', // 功能级通配：登录策略页全部控件

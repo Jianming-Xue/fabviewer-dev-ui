@@ -13,6 +13,11 @@ export default {
         config: 'Config',
         labelDesc: 'Maintain keyword alarm rules and notification configs: Environment × Item × Keyword',
       },
+      control: {
+        create: 'Create Rule',
+        update: 'Edit Rule (incl. enable switch)',
+        delete: 'Delete Rule',
+      },
       search: {
         placeholder: 'Search Item / Description / Environment / Keyword',
         // Search input label (2026-11-11 user-finalized, roles-page pattern: domain + fuzzy fields)
@@ -21,14 +26,15 @@ export default {
       columns: {
         environment: 'Environment',
         item: 'Item',
+        enabled: 'Enabled',
         description: 'Description',
         keyword: 'Keyword',
         followRuleNames: 'Follow Rule Name',
         excludeKeywords: 'Exclude Keywords',
         excludeRuleNames: 'Exclude Rule Names',
         priority: 'Priority',
-        lastUpdatedBy: 'Last Updated User',
-        lastUpdatedAt: 'Last Updated Time',
+        lastUpdatedUser: 'Last Updated User',
+        lastUpdatedTime: 'Last Updated Time',
       },
       states: {
         errorTitle: 'Failed to load rules',
@@ -54,11 +60,17 @@ export default {
         excludeSubstring: 'Exclude term "{list}" is a substring of Keyword — the rule would never fire',
       },
       warn: {
-        deleteMsg:
-          'Deletion stops the alarm service from scanning this rule, but is not effective immediately — it applies on the next config reload (typically within one scan cycle). Generated alarms are kept permanently. Delete anyway?',
+        enableTitle: 'Enable Rule',
+        enableMsg: 'Once enabled, the alarm service scans logs with this rule (takes effect next round). Enable it?',
+        disableTitle: 'Disable Rule',
+        disableMsg: 'Once disabled, the alarm service stops scanning with this rule; the rule is kept (takes effect next round). Disable it?',
+        submitTitle: 'Confirm Submit',
+        submitCreateMsg: 'Create this rule? It takes effect next round after saving.',
+        submitUpdateMsg: 'Save the changes? They take effect next round.',
+        deleteMsg: 'After deletion the alarm service stops scanning this rule (takes effect next round); existing alarms are kept. Delete it?',
       },
       toast: {
-        saved: 'Saved. The alarm service applies it on the next config reload (typically within one scan cycle)',
+        saved: 'Rule saved',
       },
     },
     // ===== MES Server Hang Monitor Config (Module 2 · 03, doc finalized 2026-11-10, built same day) =====
@@ -68,13 +80,19 @@ export default {
         config: 'Config',
         labelDesc: 'Maintain per-environment Server Hang / Endless Rule alarm thresholds and notifications',
       },
+      control: {
+        create: 'Create Config',
+        update: 'Edit Config (incl. enable switch)',
+        delete: 'Delete Config',
+      },
       columns: {
         environment: 'Environment',
+        enabled: 'Enabled',
         maxDelay: 'Max Delay',
         maxRuleCost: 'Max Rule Cost',
         priority: 'Priority',
-        lastUpdatedBy: 'Last Updated User',
-        lastUpdatedAt: 'Last Updated Time',
+        lastUpdatedUser: 'Last Updated User',
+        lastUpdatedTime: 'Last Updated Time',
       },
       states: {
         errorTitle: 'Failed to load configs',
@@ -88,8 +106,14 @@ export default {
         thresholdRange: 'Integer greater than 0 and ≤ 65535 only',
       },
       warn: {
-        deleteMsg:
-          'Deletion stops alarm scanning for this environment, but is not effective immediately — it applies on the next config reload (typically within one scan cycle). Generated alarms are kept permanently. Delete anyway?',
+        enableTitle: 'Enable Config',
+        enableMsg: 'Once enabled, the alarm service scans this environment with this config (takes effect next round). Enable it?',
+        disableTitle: 'Disable Config',
+        disableMsg: 'Once disabled, this environment is no longer scanned for alarms; the config is kept (takes effect next round). Disable it?',
+        submitTitle: 'Confirm Submit',
+        submitCreateMsg: 'Create this config? It takes effect next round after saving.',
+        submitUpdateMsg: 'Save the changes? They take effect next round.',
+        deleteMsg: 'After deletion this environment is no longer scanned for alarms (takes effect next round); existing alarms are kept. Delete it?',
       },
     },
     // ===== Alarm notification config editor (Module 2 · 01 §3.4 shared component AlarmCfgEditor; used by both features) =====
@@ -100,18 +124,20 @@ export default {
       mailTo: 'To',
       mailCc: 'CC',
       feishuSection: 'Feishu Notification',
-      // feishuGroups Key-Value (2026-11-12 backend merge): Key=group name / Value=open_ids to mention
-      feishuGroupKey: 'Group Name',
+      // feishuGroups Key-Value: Key=group bot webhook URL / Value=open_ids to mention (2026-12-23 real-backend alignment with doc v1.1.0)
+      feishuGroupKey: 'Group Webhook',
+      feishuGroupKeyHint: 'Group bot webhook URL (https://open.feishu.cn/open-apis/bot/v2/hook/…); one URL maps to one group',
       feishuGroupValue: 'Special Reminder Members (open_id)',
       feishuGroupValueHint: 'open_id format: ou_ prefix + alphanumerics (e.g. ou_7d3a91c2e4f6); mentioned users must be in the target group, otherwise the mention has no effect (the message is still sent)',
       feishuAtHint: 'Mentioned users must be in the target group, otherwise the mention has no effect (the message is still sent)',
       // Literal @ must be escaped as {'@'} — bare @ is vue-i18n linked-message syntax (compilation SyntaxError)
       // 2026-11-11 user-finalized rename: @ Users -> Special Reminder; former standing gray hint moved to this field's question-mark hint
       validation: {
-        intervalRange: 'Integer between 1 and 99999 only',
+        intervalRange: 'Integer between 2 and 99999 only (must be greater than 1)',
         emailInvalid: 'Invalid email address: {list}',
         openIdRule: 'open_id must be ou_ prefix + alphanumerics (e.g. ou_7d3a91c2e4f6)',
         serializedTooLong: 'Serialized list exceeds 4000 characters',
+        webhookRule: 'Must be a Feishu group bot webhook URL (https://open.feishu.cn/open-apis/bot/v2/hook/…)',
       },
     },
   },

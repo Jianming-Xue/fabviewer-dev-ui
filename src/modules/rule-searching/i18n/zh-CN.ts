@@ -1,17 +1,22 @@
-/** Rule Searching 模块词典（MES Rule 信息检索） */
+/** Rule Searching 模块词典（模块 1 · 日志检索与分析：功能 1 MES Rule 信息检索 + 功能 2 实效分析 + 功能 3 原始日志下载） */
 export default {
   ruleSearch: {
     nav: {
       root: '日志检索',
-      rootDesc: 'MES Rule 信息检索：按条件检索已落成的块日志',
+      rootDesc: '日志检索与分析：MES Rule 信息检索 / 实效分析 / 原始日志下载',
       label: 'MES Rule信息检索',
       labelDesc: '按条件从已落成的 MES 块日志中检索 Rule 信息',
+      analysis: 'MES Rule实效分析',
+      analysisDesc: 'Source / Target 双区检索，上框请求消息 + 下框完整日志比对',
+      rawLog: '原始日志下载',
+      rawLogDesc: '文件级检索、多选整文件打包下载',
     },
     control: {
-      export: '导出',
-      ruleLog: 'Rule Log 弹窗',
-      fullLog: '全量日志下载',
-      columns: '列设置',
+      /** 三个下载动作权限点（doc 01/02/03 §1.1）；读类不设权限 */
+      downloadRawLog: 'Raw Log 下载',
+      downloadAllLog: '弹窗全量下载',
+      analysisDownloadAllLog: '对比区 Rule 日志下载',
+      downloadOriginalLog: '原始日志下载',
     },
     filter: {
       env: 'Environment',
@@ -58,10 +63,18 @@ export default {
       notSearched: '填写条件后点击 查询',
       emptyTitle: '暂无数据',
       errorTitle: '查询失败',
+      loadFailed: '加载失败 · 点击重试',
     },
     buttons: {
       ruleLog: 'Rule Log',
-      fullLog: 'Full Log',
+      rawLog: 'Raw Log',
+      export: 'Export',
+      search: 'Search',
+      deepSearch: 'Deep Search',
+      compare: 'Compare Rule Info',
+      downloadRuleInfo: 'Download Rule Info',
+      download: 'Download',
+      sameAs: 'Same {field}',
     },
     drawer: {
       hideable: '可隐藏列',
@@ -86,5 +99,27 @@ export default {
       disabledTip: 'Server Hang 数据尚未落库，落库后启用',
     },
     exportName: 'RuleInfo',
+    analysis: {
+      sourceTitle: 'Source（问题样本）',
+      targetTitle: 'Target（对照基准）',
+      compareTitle: 'Rule Info 对比',
+      leftHeader: 'Source',
+      rightHeader: 'Target',
+      keyHeader: 'Key',
+      targetGatedTip: 'Source 列表选中 1 条后启用 Target 区',
+      parseFailed: '首行解析失败（结构不完整）',
+      syncReleased: '一侧已取完到底，解除滚动同步',
+      firstLineBox: '请求消息比对',
+      fullLogBox: '完整日志比对',
+      sourceExportName: 'Source_RuleInfo',
+      targetExportName: 'Target_RuleInfo',
+      targetEmpty: '未选中对照行',
+    },
+    rawLog: {
+      fileName: 'File Name',
+      total: '共 {n} 条',
+      downloadTip: '单次最多下载 10 个文件',
+      listFailed: '查询失败',
+    },
   },
 }

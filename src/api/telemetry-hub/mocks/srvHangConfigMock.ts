@@ -21,8 +21,8 @@ const cfgRows: ServerHangConfigDto[] = [
     startLineLike: '%CALL AMA SEND LOT HOLD%',
     endLineLike: '%AMA REPLY LOT HOLD%',
     enabled: true,
-    lastUpdatedAt: '20261011143205',
-    lastUpdatedBy: 'MORRISLI',
+    lastUpdatedTime: '20261011143205',
+    lastUpdatedUser: 'MORRISLI',
   },
   {
     id: 'cfg-1002',
@@ -31,8 +31,8 @@ const cfgRows: ServerHangConfigDto[] = [
     startLineLike: 'EQP IF RETRY START%',
     endLineLike: 'EQP IF RETRY END%',
     enabled: true,
-    lastUpdatedAt: '20261009091844',
-    lastUpdatedBy: 'TANYU',
+    lastUpdatedTime: '20261009091844',
+    lastUpdatedUser: 'TANYU',
   },
   {
     id: 'cfg-1003',
@@ -41,8 +41,8 @@ const cfgRows: ServerHangConfigDto[] = [
     startLineLike: '%MCS CARRIER SYNC BEGIN%',
     endLineLike: '%MCS CARRIER SYNC END',
     enabled: false,
-    lastUpdatedAt: '20261002174112',
-    lastUpdatedBy: 'MORRISLI',
+    lastUpdatedTime: '20261002174112',
+    lastUpdatedUser: 'MORRISLI',
   },
 ]
 
@@ -95,8 +95,8 @@ registerMock('POST', '/telemetry-hub/api/v1/srv_hang_cfg/state', ({ params }) =>
   const row = cfgRows.find((r) => r.id === String(params?.id ?? ''))
   if (!row) return fail('配置不存在或已被删除')
   row.enabled = params?.enabled === true || params?.enabled === 'true'
-  row.lastUpdatedAt = now()
-  row.lastUpdatedBy = currentUser()
+  row.lastUpdatedTime = now()
+  row.lastUpdatedUser = currentUser()
   return ok(null)
 })
 
@@ -111,8 +111,8 @@ registerMock('POST', '/telemetry-hub/api/v1/srv_hang_cfg', ({ body }) => {
     startLineLike: input.startLineLike,
     endLineLike: input.endLineLike,
     enabled: true, // 新增默认值由后端定（§4.3）
-    lastUpdatedAt: now(),
-    lastUpdatedBy: currentUser(),
+    lastUpdatedTime: now(),
+    lastUpdatedUser: currentUser(),
   }
   cfgRows.unshift(created)
   return ok(created)
@@ -129,8 +129,8 @@ registerMock('PUT', '/telemetry-hub/api/v1/srv_hang_cfg', ({ body }) => {
     hangReason: input.hangReason,
     startLineLike: input.startLineLike,
     endLineLike: input.endLineLike,
-    lastUpdatedAt: now(),
-    lastUpdatedBy: currentUser(),
+    lastUpdatedTime: now(),
+    lastUpdatedUser: currentUser(),
   })
   return ok(row)
 })

@@ -1,4 +1,4 @@
-import type { RuleInfoDto } from '@/api/telemetry-hub/types/types'
+import type { MESRuleInfoDto } from '@/api/telemetry-hub/types/ruleInfoTypes'
 import type { ColumnSettings } from '../stores/search'
 import { msToSeconds } from '@/shared/utils/time'
 
@@ -30,7 +30,7 @@ export function buildResultColumns(
   t: Translate,
 ): ResultColumn[] {
   const cols: ResultColumn[] = [
-    { key: 'env', kind: 'mono', title: t('ruleSearch.columns.env') },
+    { key: 'environment', kind: 'mono', title: t('ruleSearch.columns.env') },
     { key: 'ipaddress', kind: 'mono', title: t('ruleSearch.columns.ipaddress') },
     { key: 'serverId', kind: 'mono', title: t('ruleSearch.columns.serverId') },
     { key: 'ruleName', kind: 'mono', title: t('ruleSearch.columns.ruleName'), width: 210 },
@@ -76,14 +76,14 @@ export function buildResultColumns(
 }
 
 /** 单元格文本（Export 取值用：多值逗号拼接、耗时转秒、动态列筛 breakdown） */
-export function cellText(row: RuleInfoDto, col: ResultColumn): string {
+export function cellText(row: MESRuleInfoDto, col: ResultColumn): string {
   switch (col.kind) {
     case 'multi': {
-      const v = row[col.key as keyof RuleInfoDto]
+      const v = row[col.key as keyof MESRuleInfoDto]
       return Array.isArray(v) ? v.join(', ') : String(v ?? '')
     }
     case 'seconds': {
-      const v = Number(row[col.key as keyof RuleInfoDto])
+      const v = Number(row[col.key as keyof MESRuleInfoDto])
       return msToSeconds(v)
     }
     case 'breakdown-lock':
@@ -93,6 +93,6 @@ export function cellText(row: RuleInfoDto, col: ResultColumn): string {
       return hit ? msToSeconds(hit.summary) : '' // 缺该项耗时显示空（§3.3）
     }
     default:
-      return String(row[col.key as keyof RuleInfoDto] ?? '')
+      return String(row[col.key as keyof MESRuleInfoDto] ?? '')
   }
 }

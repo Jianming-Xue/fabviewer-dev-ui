@@ -71,6 +71,20 @@ export function validateTimeRange(start: string, end: string, maxSpanDays = 1): 
 }
 
 /**
+ * 小时级跨度上限校验（模块 3 · 04/05 TXN Loading 两页：≤ 1 小时——后端 txnLoadingWindow 同口径、取等号合规；
+ * 2026-12-23 真实后端联调对齐：产品文档写「≤ 30 天」为滞后，1 小时是后端 2026-12-13 用户定稿且注明
+ * 「前端的选择器上限要跟着收」）。必填 / 格式 / 先后三项复用 validateTimeRange（天级上限放开），只换上限判据与文案。
+ */
+export function validateTimeRangeHours(start: string, end: string, maxSpanHours: number): TimeIssue[] {
+  const issues = validateTimeRange(start, end, Number.MAX_SAFE_INTEGER)
+  if (issues.length) return issues
+  const minutes = dayjs(end, MINUTE_FORMAT, true).diff(dayjs(start, MINUTE_FORMAT, true), 'minute')
+  return minutes > maxSpanHours * 60
+    ? [{ field: 'both', key: 'validation.timeSpanHours', params: { hours: maxSpanHours } }]
+    : []
+}
+
+/**
  * 星号规则（模块 1 · 01 §2.2）：空=不过滤；`ABC`=精确；`ABC*`=前缀；
  * `*` / `*ABC` / `AB*C` / `ABC**` 判非法。返回 true = 合法。
  */

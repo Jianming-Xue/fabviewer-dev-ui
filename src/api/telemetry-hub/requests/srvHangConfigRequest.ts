@@ -12,14 +12,14 @@ import type { ServerHangConfigDto, ServerHangConfigRo } from '../types/srvHangCo
  * 分页出参 PageDto 与 security-management 同构（totalSize/totalPage 后端直发 + data 行数组）；
  * 变更类操作（启停/新增/编辑/删除）走全局 Loading 锁页（security-management 同口径）。
  * 同日按域拆文件（srvHangConfigRequest/srvHangConfigTypes/srvHangConfigMock 三族），Dto/Ro 统一 ServerHangConfig 前缀。
- * 真实后端联调（2026-11-04 晚）：lastUpdatedAt 响应为 wire 格式 YYYYMMDDHHmmss——入站解码收口本层
+ * 真实后端联调（2026-11-04 晚）：lastUpdatedTime 响应为 wire 格式 YYYYMMDDHHmmss——入站解码收口本层
  * （shared/utils/datetimeCodec.fromWire，security-management 同口径），UI 与类型保持 'YYYY-MM-DD HH:mm:ss'；
  * 出站 Ro 无日期字段、无需编码。
  */
 
-/** 入站行解码：lastUpdatedAt wire → UI 可读格式 */
+/** 入站行解码：lastUpdatedTime wire → UI 可读格式 */
 function decodeRow(r: ServerHangConfigDto): ServerHangConfigDto {
-  return { ...r, lastUpdatedAt: fromWire(r.lastUpdatedAt) }
+  return { ...r, lastUpdatedTime: fromWire(r.lastUpdatedTime) }
 }
 
 /** 1 · 分页取配置（GET，URL 参数仅 pageIndex / pageSize；默认 ruleName+hangReason 升序） */

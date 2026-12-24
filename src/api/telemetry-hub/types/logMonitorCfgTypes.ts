@@ -1,7 +1,7 @@
 /** MES 日志监控配置域对象（模块2 · 01，2026-11-10 实现；表 FabViewerLogMonitorCfg，行键 item+environment 唯一）：
  *  服务公共壳（PageDto/TelemetryReplyDto）留 ./types；嵌套通知配置见 ./alarmCfgTypes。
- *  审计出参按项目惯例 lastUpdatedAt/lastUpdatedBy（文档原名 lastUpdatedTime/lastUpdatedUser，
- *  2026-11-10 用户定稿随 srv_hang_cfg 2026-11-04 更名口径统一）。 */
+ *  审计出参 lastUpdatedTime/lastUpdatedUser（2026-12-23 真实后端联调对齐：后端 2026-11-24 用户拍板随文档
+ *  §4.2 命名，三配置域统一——原 lastUpdatedAt/lastUpdatedBy 退役）。 */
 
 import type { AlarmCfgDto, AlarmCfgRo } from './alarmCfgTypes'
 
@@ -10,6 +10,8 @@ export interface LogMonitorCfgDto {
   /** 规则标识名（≤30，^[A-Za-z0-9_-]{1,30}$；与 environment 组成唯一键，编辑不可改） */
   item: string
   environment: string
+  /** 启用状态（新建默认 true；只由列表开关经 state 接口改，不进 Ro——2026-12-23 联调对齐文档 v1.1.0） */
+  enabled: boolean
   /** 命中的单个关键字（≤30，字符集不限） */
   keyword: string
   description: string | null
@@ -23,8 +25,8 @@ export interface LogMonitorCfgDto {
   priority: string
   /** 嵌套通知配置（无通知行时 null） */
   alarmCfg: AlarmCfgDto | null
-  lastUpdatedAt: string
-  lastUpdatedBy: string
+  lastUpdatedTime: string
+  lastUpdatedUser: string
 }
 
 /** 新增/编辑提交体（编辑时 item/environment 为定位键、后端不可改） */

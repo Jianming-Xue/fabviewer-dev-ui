@@ -11,15 +11,17 @@ import type { AlarmCfgRo } from '@/api/telemetry-hub/types/alarmCfgTypes'
 /**
  * 告警通知配置编辑器（模块2 · 01 §3.4 公共组件，2026-11-10 新建）：MES日志监控配置弹窗 Tab2 与
  * MES服务挂起监控配置行内编辑卡右区共用。三段分隔线布局（自上而下）：
- * ① 通知间隔（分）——必填整数 1~99999，默认值 5（由消费方播种）；
+ * ① 通知间隔（分）——必填整数 2~99999（必须 > 1，文档 v1.1.0 / 后端 2026-11-24 同口径；
+ *    2026-12-23 真实后端联调由 1 收为 2），默认值 5（由消费方播种）；
  * ② 邮件通知——收件人 To / 抄送 CC 两 FvStringListEditor 行式列表（2026-11-11 用户定稿）：行提交固化、
  *   末行加号增、trash 删；email 逐条格式校验走 **rowRule 提交时点初拦**（2026-11-12 焦点一致性批：
  *   不固化、行留编辑态、焦点保留——此前 computed 跟已固化 model 走，坏 email 先落地丢焦点）；
  *   computed error 兜底外部播种坏数据 + 序列化 ≤4000；
  * ③ 飞书通知——**feishuGroups 单字段 Key-Value 形态**（2026-11-12 后端契约合并：feishuWebhooks+feishuAtUsers→
- *   feishuGroups Json Map；**Key=飞书组名（webhook 地址前端不再经手、原前缀校验退役，后端侧解析组→机器人）**、
- *   Value=该组内需 @ 的人 open_id 列表；UI 走 shared **FvKeyValueEditor**（同日因第二跨模块消费方升回 shared）：
- *   左列组名可选可增删不可改名、右列 @人 可增改删；「@ 的人须在对应群里」文案挂右列问号 Hint（feishuAtHint）。
+ *   feishuGroups Json Map；**Key=群机器人 webhook 地址**（2026-12-23 真实后端联调对齐文档 v1.1.0 / 后端 39d1e3c
+ *   「飞书通知改按 webhook」——原「Key=飞书组名」口径退役）、Value=该群内需 @ 的人 open_id 列表；UI 走 shared
+ *   **FvKeyValueEditor**（同日因第二跨模块消费方升回 shared）：左列 webhook 可增删不可改（行提交初校验地址格式）、
+ *   右列 @人 可增改删；「@ 的人须在对应群里」文案挂右列问号 Hint（feishuAtHint）。
  *   全可空（空=不发邮件/不推飞书）。序列化 ≤4000 校验保留（computed 红字同轨，Map 走整体序列化）。
  * 校验全收口本组件（间隔字段 rules 行内红字气泡 + 列表字段 computed 红字 + validate() 汇总供消费方提交时调用），
  * 消费方只管读写值——v-model 与 AlarmCfgRo/AlarmCfgDto 同形（文档契约）。
@@ -79,7 +81,7 @@ function listProxy(key: 'mailToUsers' | 'mailCCUsers') {
 const mailToModel = listProxy('mailToUsers')
 const mailCcModel = listProxy('mailCCUsers')
 
-/** 飞书组 Map 代理（2026-11-12 feishuGroups 契约）：读写直通 model，FvKeyValueEditor 消费 */
+/** 飞书群 Map 代理（feishuGroups 契约）：读写直通 model，FvKeyValueEditor 消费 */
 const feishuGroupsModel = computed<Record<string, string[]>>({
   get: () => model.value.feishuGroups ?? {},
   set: (v) => commit({ feishuGroups: v }),
@@ -98,7 +100,7 @@ const intervalRules = [
   (v: string) => {
     const s = String(v ?? '').trim()
     const n = parseInt(s, 10)
-    return (INT_RE.test(s) && n >= 1 && n <= 99999) || t('monitorAlarm.alarm.validation.intervalRange')
+    return (INT_RE.test(s) && n >= 2 && n <= 99999) || t('monitorAlarm.alarm.validation.intervalRange')
   },
 ]
 
@@ -132,12 +134,20 @@ const OPEN_ID_RE = /^ou_[0-9a-zA-Z]+$/
 const openIdRule = (v: string): string =>
   OPEN_ID_RE.test(v) ? '' : t('monitorAlarm.alarm.validation.openIdRule')
 
-/** 飞书组 Map 序列化 ≤4000（2026-11-12 feishuGroups 契约；整体序列化含组名与 open_id） */
-const feishuGroupsError = computed(() =>
-  JSON.stringify(model.value.feishuGroups ?? {}).length <= 4000
-    ? ''
-    : t('monitorAlarm.alarm.validation.serializedTooLong'),
-)
+/** 群机器人 webhook 地址（feishuGroups 的 Key）提交初校验——与后端 validFeishuWebhookFormat 同式：
+ *  `https://open.feishu.cn/open-apis/bot/v2/hook/…`，不过即拒（InvalidParameterValue） */
+const WEBHOOK_RE = /^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/\S+$/
+const webhookRule = (v: string): string =>
+  WEBHOOK_RE.test(v.trim()) ? '' : t('monitorAlarm.alarm.validation.webhookRule')
+
+/** 飞书组 Map：Key（webhook 地址）格式兜底（外部播种/回填的坏数据，行提交初校验归 keyRowRule）+ 序列化 ≤4000
+ *  （整体序列化含 webhook 与 open_id） */
+const feishuGroupsError = computed(() => {
+  const groups = model.value.feishuGroups ?? {}
+  const badKey = Object.keys(groups).find((k) => !WEBHOOK_RE.test(k.trim()))
+  if (badKey !== undefined) return t('monitorAlarm.alarm.validation.webhookRule')
+  return JSON.stringify(groups).length <= 4000 ? '' : t('monitorAlarm.alarm.validation.serializedTooLong')
+})
 const listErrors = computed(() => [mailToError.value, mailCcError.value, feishuGroupsError.value])
 
 /** 提交前汇总校验（消费方调用）：true=全部通过；false=行内红字已就位、留在原页签/卡片 */
@@ -197,11 +207,15 @@ defineExpose({ validate, resetValidation })
     </div>
 
     <div class="ace__divider"><span>{{ t('monitorAlarm.alarm.feishuSection') }}</span></div>
-    <!-- 飞书组 feishuGroups（2026-11-12 后端契约合并）：Key-Value 双列走 shared FvKeyValueEditor——
-         Key=组名（可选/增/删、不可改名），Value=该组 @ 的人 open_id（增/改/删）；webhook 地址前端契约退役 -->
+    <!-- 飞书群 feishuGroups：Key-Value 双列走 shared FvKeyValueEditor——Key=群机器人 webhook 地址
+         （可增/删、不可改；行提交初校验地址格式 keyRowRule），Value=该群 @ 的人 open_id（增/改/删）；
+         webhook 地址远长于组名，左列调宽到 56% -->
     <FvKeyValueEditor
       v-model="feishuGroupsModel"
       :key-label="t('monitorAlarm.alarm.feishuGroupKey')"
+      :key-hint="t('monitorAlarm.alarm.feishuGroupKeyHint')"
+      :key-row-rule="webhookRule"
+      key-basis="56%"
       :value-label="t('monitorAlarm.alarm.feishuGroupValue')"
       :value-hint="t('monitorAlarm.alarm.feishuGroupValueHint')"
       :value-row-rule="openIdRule"

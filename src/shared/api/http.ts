@@ -57,9 +57,18 @@ export function servicePath(base: RequestBase | undefined, path: string): string
   return base?.service ? `/${base.service}${path}` : path
 }
 
+/** 同源标记（2026-12-24 webui 部署新增）：Host 链上任一档填此值 = 接口走页面自身来源——UI 与 API 同经一个
+ *  nginx/网关出口的部署形态（`/telemetry-hub/…`、`/security-management/…` 由网关反代）：浏览器不触发跨域，
+ *  部署不绑定访问域名/IP。空串仍是「跳过该档」，同源必须显式写本标记 */
+export const SAME_ORIGIN_HOST = 'same-origin'
+
+function normalizeHost(host: string): string {
+  return host === SAME_ORIGIN_HOST ? window.location.origin : host
+}
+
 /** 请求生效 Host：服务 Host（baseOf 已按 hostOf 优先级算好）> 运行时 globalHost > env > 内置兜底 */
 function hostOfBase(base?: RequestBase): string {
-  return base?.host || runtimeConfig?.globalHost || GLOBAL_API_HOST || DEFAULT_API_HOST
+  return normalizeHost(base?.host || runtimeConfig?.globalHost || GLOBAL_API_HOST || DEFAULT_API_HOST)
 }
 
 /** 绝对请求 URL（host + service + path + query）；raw fetch 场景（文件下载等）亦用此拼接 */
@@ -263,12 +272,12 @@ const DEFAULT_REQUEST_TIMEOUT = 30_000
 
 /** Host 优先级（服务级 > 全局级；运行时 > 构建 env > 服务代码默认 > 内置兜底——2026-10-17 定稿口径） */
 function hostOf(cfg: ServiceConfig): string {
-  return (
+  return normalizeHost(
     runtimeConfig?.services?.[cfg.service]?.host ||
-    runtimeConfig?.globalHost ||
-    GLOBAL_API_HOST ||
-    cfg.host ||
-    DEFAULT_API_HOST
+      runtimeConfig?.globalHost ||
+      GLOBAL_API_HOST ||
+      cfg.host ||
+      DEFAULT_API_HOST,
   )
 }
 

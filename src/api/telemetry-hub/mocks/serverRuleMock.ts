@@ -8,6 +8,7 @@ import {
   ok,
   pick,
   round,
+  secToMs,
   seededRand,
   wireToMs,
 } from './perfMockUtils'
@@ -33,6 +34,10 @@ import type {
  */
 
 /** System Misc InlineRuleNames 的 mock 投影（大小写敏感逐字匹配，doc 01 §7.0.1） */
+/** 出站转毫秒的耗时字段（上表聚合行 / Top500 明细行）；比率与计数字段不转 */
+const AGG_COST_KEYS = ['max', 'p98', 'p95', 'p90', 'min', 'total', 'average', 'stdev'] as const
+const TOP_COST_KEYS = ['costTime', 'mesCostTime'] as const
+
 const INLINE_RULES = new Set(['JOBPREPRULE', 'EAPReqJobInEx'])
 
 const CATS = ['FAB', 'EAP', 'AMS', 'MCS', 'RTD', 'ALM']
@@ -168,7 +173,8 @@ registerMock('POST', '/telemetry-hub/api/v1/perf_report/server_rule/page', (ctx)
   const batch = rows.slice(offset, offset + 100)
   const next = offset + batch.length
   const data: CursorPageDto<MESServerRulePerDto> = {
-    contents: batch,
+    // 出站说 wire：耗时字段毫秒（内部按秒生成）
+    contents: batch.map((r) => secToMs(r, AGG_COST_KEYS)),
     cursor: next < rows.length ? encodeCursor(next) : '',
   }
   return ok(data)
@@ -282,7 +288,7 @@ registerMock('POST', '/telemetry-hub/api/v1/perf_report/server_rule/top_500', (c
   const batch = rows.slice(offset, offset + 50)
   const next = offset + batch.length
   const data: CursorPageDto<MESServerRulePerTop500Dto> = {
-    contents: batch,
+    contents: batch.map((r) => secToMs(r, TOP_COST_KEYS)), // 出站说 wire：耗时字段毫秒
     cursor: next < rows.length ? encodeCursor(next) : '',
   }
   return ok(data)

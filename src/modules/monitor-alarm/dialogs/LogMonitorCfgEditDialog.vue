@@ -186,7 +186,7 @@ async function onTabPick(v: string) {
   activeTab.value = v
 }
 
-/* ===== 提交（确认钮只在 Tab2；交叉错误兜底回跳 Tab1） ===== */
+/* ===== 提交（确认钮只在 Tab2；交叉错误兜底回跳 Tab1；通过后 Warning 确认才发请求） ===== */
 async function submit() {
   if (saving.value || props.view) return
   if (hasCrossErrors.value || hasListErrors.value) {
@@ -195,6 +195,16 @@ async function submit() {
   }
   const alarmOk = await editorRef.value?.validate()
   if (!alarmOk) return
+  // 提交前 Warning 确认（文档 v1.1.0 §3.3，2026-12-23 联调对齐：与开关 / 删除同款）——确认才提交、取消关闭不动
+  const okSubmit = await dialog.confirm({
+    title: t('monitorAlarm.logMonitor.warn.submitTitle'),
+    message: t(
+      editing ? 'monitorAlarm.logMonitor.warn.submitUpdateMsg' : 'monitorAlarm.logMonitor.warn.submitCreateMsg',
+    ),
+    okText: t('common.confirm'),
+    tone: 'warning',
+  })
+  if (!okSubmit) return
   saving.value = true
   // Ro：可选字段口径——列表恒发（空 [] = 清空，PUT 全量覆盖语义）；description 空置 undefined（联调核对点）
   const input: LogMonitorCfgRo = {
