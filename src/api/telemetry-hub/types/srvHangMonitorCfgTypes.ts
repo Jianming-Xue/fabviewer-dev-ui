@@ -13,7 +13,7 @@ export interface ServerHangMonitorCfgDto {
   /** 启用状态（新建默认 true；只由列表开关经 state 接口改，不进 Ro——2026-12-23 联调对齐文档 v1.1.0，
    *  原「配置即启用」口径退役） */
   enabled: boolean
-  /** Server Hang 告警阈值（秒，整数 1~65535） */
+  /** Server Hang 告警阈值（秒，整数 5~300——不小于 5 秒、不大于 5 分钟；后端 v1.0.4 收窄，2026-12-24 定） */
   maxDelay: number
   /** Endless Rule 告警阈值（秒，整数 1~65535） */
   maxRuleCost: number

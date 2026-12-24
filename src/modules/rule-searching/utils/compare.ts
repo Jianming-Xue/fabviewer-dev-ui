@@ -9,7 +9,7 @@
  * 两侧形态一般一致（同为 KV 或同为 XML），不设混合形态对齐规则——形态不一致显失败态。
  */
 
-import type { FirstLineParseResult, KvEntry } from './firstLineParser'
+import type { MESRequestKvEntry, MESRequestMessageParseResult } from '@/shared/utils/mesRequestMessageParser'
 
 export interface CompareRow {
   /** 第一列：Key 名（KV 形态）或标签名（XML 形态，闭标签行='/name'） */
@@ -21,7 +21,7 @@ export interface CompareRow {
 }
 
 /** KV 形态：按 Key 严格相等对齐 + 字典序行序；解析不出多少摆多少（含动态键条目） */
-export function compareKv(source: KvEntry[], target: KvEntry[]): CompareRow[] {
+export function compareKv(source: MESRequestKvEntry[], target: MESRequestKvEntry[]): CompareRow[] {
   const sm = new Map(source.map((e) => [e.key, e.value]))
   const tm = new Map(target.map((e) => [e.key, e.value]))
   const keys = [...new Set([...sm.keys(), ...tm.keys()])].sort()
@@ -83,7 +83,10 @@ export type TopBoxCompare =
   | { ok: false; reason: 'parse' | 'mixed' | 'xml' }
 
 /** 上框比对入口：两侧各取首行解析结果；形态不一致 = mixed（doc 不设混合对齐） */
-export function compareFirstLine(source: FirstLineParseResult, target: FirstLineParseResult): TopBoxCompare {
+export function compareFirstLine(
+  source: MESRequestMessageParseResult,
+  target: MESRequestMessageParseResult,
+): TopBoxCompare {
   if (!source.ok || !target.ok) return { ok: false, reason: 'parse' }
   if (source.form === 'xml' && target.form === 'xml') {
     const rows = compareXml(source.xmlText, target.xmlText)

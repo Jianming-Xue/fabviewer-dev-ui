@@ -4,7 +4,7 @@ import type { TelemetryReplyDto } from '../types/types'
  * 模块 3 · 性能报告 Mock 公共工具（2026-12-15）：
  * 确定性伪随机（FNV-1a 哈希播种 + mulberry32）——同参数同结果，刷新页面演示数据不漂移；
  * 14 位 wire（yyyyMMddHHmmss）⇄ 毫秒换算；壳 ok/fail 与 srvHangConfigMock 同口径。
- * 仅三个 perfReport mock 文件消费，不注册任何 handler。
+ * 不注册任何 handler；消费方 = 三个 perfReport mock 文件 + 模块 2 告警展示 / Dashboard 三份 mock（2026-12-24）。
  */
 
 /** 耗时出站（Mock 扮演后端说 wire）：后端出参耗时一律回**毫秒**、前端换算成秒（后端 2026-12-11

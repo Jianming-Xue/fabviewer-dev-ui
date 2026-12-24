@@ -19,6 +19,9 @@ if (import.meta.env.VITE_MOCK === 'true') {
   await import('./mocks/serverRuleMock')
   await import('./mocks/ruleDailyMock')
   await import('./mocks/loadingMock')
+  await import('./mocks/logMonitorAlarmMock')
+  await import('./mocks/srvHangMonitorAlarmMock')
+  await import('./mocks/dashboardMock')
 }
 
 const config: ServiceConfig = {

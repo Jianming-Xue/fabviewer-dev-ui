@@ -17,11 +17,12 @@ import FvSwitch from '@/shared/components/FvSwitch.vue'
 import FvNormalButton from '@/shared/components/FvNormalButton.vue'
 import FvPrimaryButton from '@/shared/components/FvPrimaryButton.vue'
 import FvAlertStrip from '@/shared/components/FvAlertStrip.vue'
+import FvEllipsisCopy from '@/shared/components/FvEllipsisCopy.vue'
 import { useAlertToast } from '@/shared/toast/useAlertToast'
 import { msToSeconds, validateTimeRange } from '@/shared/utils/time'
 import ColumnSettingsDrawer from '../components/ColumnSettingsDrawer.vue'
 import RuleCompareDialog from '../dialogs/RuleCompareDialog.vue'
-import { buildResultColumns, cellText } from '../components/resultColumns'
+import { buildResultColumns, cellText, TID_MAX_CHARS } from '../components/resultColumns'
 import { useAnalysisStore } from '../stores/analysis'
 
 import type { MESRuleInfoDto } from '@/api/telemetry-hub/types/ruleInfoTypes'
@@ -111,14 +112,15 @@ function onSearchTarget() {
   if (!store.searchTarget()) toast.warning(t('validation.required'))
 }
 
+// 开关名里的字段名走各控件同名词典键（2026-12-24 翻译走查：随语言切换，不再写死英文）
 const SAME_X_FIELDS = [
-  { key: 'environment', label: 'Environment' },
-  { key: 'hostIp', label: 'Host IP' },
-  { key: 'serverId', label: 'ServerID' },
-  { key: 'eqp', label: 'EQP' },
-  { key: 'carrier', label: 'Carrier' },
-  { key: 'lot', label: 'Lot' },
-  { key: 'ruleResult', label: 'Rule Result' },
+  { key: 'environment', labelKey: 'ruleSearch.filter.env' },
+  { key: 'hostIp', labelKey: 'ruleSearch.filter.ipaddress' },
+  { key: 'serverId', labelKey: 'ruleSearch.columns.serverId' },
+  { key: 'eqp', labelKey: 'ruleSearch.filter.eqp' },
+  { key: 'carrier', labelKey: 'ruleSearch.filter.carrier' },
+  { key: 'lot', labelKey: 'ruleSearch.filter.lot' },
+  { key: 'ruleResult', labelKey: 'ruleSearch.filter.ruleResult' },
 ] as const
 
 // ===== 列头（两表共用一份列设置 §2.6；无 Server Hang 段 §2.5） =====
@@ -242,12 +244,14 @@ async function onDownloadRuleInfo() {
 </script>
 
 <template>
-  <section>
-    <h1 class="text-h5 font-weight-bold mb-4">{{ t('ruleSearch.nav.analysis') }}</h1>
+  <!-- vui-fill（tokens.css 满高页约定，用户定稿 2026-12-24）：页面整体不滚动，纵向滚动只发生在两张结果表
+       各自的表格区（均分剩余高度）。此前根节点漏挂——表格随行数无限长高、整页滚动，触底续拉退化成「查询即全量拉取」 -->
+  <section class="vui-analysis-page vui-fill">
+    <!-- 页名由顶栏面包屑承载，卡上不再重复大字（用户定稿 2026-12-24，三页同口径） -->
 
     <!-- Source 区（问题样本） -->
-    <FvCard border class="mb-4">
-      <div class="pa-4">
+    <FvCard border class="vui-analysis-page__search">
+      <div class="pa-4 vui-analysis-page__body">
         <div class="text-subtitle-2 font-weight-bold mb-2">{{ t('ruleSearch.analysis.sourceTitle') }}</div>
         <div class="vui-analysis-grid">
           <FvTextSelect v-model="sourceFilters.env" :items="envOptions" :label="t('ruleSearch.filter.env')" />
@@ -274,7 +278,7 @@ async function onDownloadRuleInfo() {
       </div>
     </FvCard>
 
-    <FvCard border class="mb-4">
+    <FvCard class="mb-4 vui-analysis-page__result">
       <FvAlertStrip v-if="sLoadError" kind="error" class="ma-4" :title="t('ruleSearch.states.errorTitle')">
         <FvNormalButton size="small" color="error" variant="text" @click="store.sRetry()">
           {{ t('common.retry') }}
@@ -285,6 +289,7 @@ async function onDownloadRuleInfo() {
         ref="sourceTableRef"
         v-model:selected="sourceSelected"
         v-model:page-index="sPageIndex"
+        class="vui-analysis-page__table"
         :data="sBatchRows"
         :page-content="sPageContent"
         :loading="sLoading"
@@ -292,6 +297,8 @@ async function onDownloadRuleInfo() {
         row-key="blockId"
         select-mode="single"
         end-hint
+        refresh
+        @refresh="onSearchSource"
       >
         <template v-for="col in fixedCols" :key="col.key">
           <FvTableHeader
@@ -322,6 +329,23 @@ async function onDownloadRuleInfo() {
             :header-class="cellClass(col)"
           >
             <template #default="{ item }">{{ secondsText(item as MESRuleInfoDto, col.key as keyof MESRuleInfoDto) }}</template>
+          </FvTableHeader>
+          <!-- TID：单值等宽直显；超 TID_MAX_CHARS 字缩写、每格带复制钮（shared FvEllipsisCopy，用户定稿 2026-12-24）。
+               custom 格不吃 header-class，等宽类直接挂组件根节点 -->
+          <FvTableHeader
+            v-else-if="col.kind === 'tid'"
+            :title="col.title"
+            :data-key="col.key"
+            header-type="custom"
+          >
+            <template #default="{ item }">
+              <FvEllipsisCopy
+                class="vui-mono"
+                :text="(item as MESRuleInfoDto).tid"
+                :max-chars="TID_MAX_CHARS"
+                :copy-label="t('ruleSearch.tid.copy')"
+              />
+            </template>
           </FvTableHeader>
           <FvTableHeader v-else :title="col.title" :data-key="col.key" :header-class="cellClass(col)" />
         </template>
@@ -360,8 +384,12 @@ async function onDownloadRuleInfo() {
     </FvCard>
 
     <!-- Target 区（对照基准）：门禁=Source 选中 1 条 §3.1 -->
-    <FvCard border class="mb-4" :class="{ 'vui-target--gated': !targetEnabled }">
-      <div class="pa-4">
+    <FvCard
+      border
+      class="vui-analysis-page__search"
+      :class="{ 'vui-target--gated': !targetEnabled }"
+    >
+      <div class="pa-4 vui-analysis-page__body">
         <div class="d-flex align-center mb-2">
           <div class="text-subtitle-2 font-weight-bold">{{ t('ruleSearch.analysis.targetTitle') }}</div>
           <span v-if="!targetEnabled" class="text-caption text-medium-emphasis ml-3">
@@ -375,7 +403,7 @@ async function onDownloadRuleInfo() {
             v-for="f in SAME_X_FIELDS"
             :key="f.key"
             v-model="sameX[f.key]"
-            :label="t('ruleSearch.buttons.sameAs', { field: f.label })"
+            :label="t('ruleSearch.buttons.sameAs', { field: t(f.labelKey) })"
             :disabled="!targetEnabled"
           />
         </div>
@@ -418,7 +446,7 @@ async function onDownloadRuleInfo() {
       </div>
     </FvCard>
 
-    <FvCard border>
+    <FvCard class="vui-analysis-page__result">
       <FvAlertStrip v-if="tLoadError" kind="error" class="ma-4" :title="t('ruleSearch.states.errorTitle')">
         <FvNormalButton size="small" color="error" variant="text" @click="store.tRetry()">
           {{ t('common.retry') }}
@@ -429,6 +457,7 @@ async function onDownloadRuleInfo() {
         ref="targetTableRef"
         v-model:selected="targetSelected"
         v-model:page-index="tPageIndex"
+        class="vui-analysis-page__table"
         :data="tBatchRows"
         :page-content="tPageContent"
         :loading="tLoading"
@@ -436,6 +465,8 @@ async function onDownloadRuleInfo() {
         row-key="blockId"
         select-mode="single"
         end-hint
+        refresh
+        @refresh="onSearchTarget"
       >
         <template v-for="col in fixedCols" :key="col.key">
           <FvTableHeader
@@ -466,6 +497,22 @@ async function onDownloadRuleInfo() {
             :header-class="cellClass(col)"
           >
             <template #default="{ item }">{{ secondsText(item as MESRuleInfoDto, col.key as keyof MESRuleInfoDto) }}</template>
+          </FvTableHeader>
+          <!-- TID：同 Source 表（shared FvEllipsisCopy） -->
+          <FvTableHeader
+            v-else-if="col.kind === 'tid'"
+            :title="col.title"
+            :data-key="col.key"
+            header-type="custom"
+          >
+            <template #default="{ item }">
+              <FvEllipsisCopy
+                class="vui-mono"
+                :text="(item as MESRuleInfoDto).tid"
+                :max-chars="TID_MAX_CHARS"
+                :copy-label="t('ruleSearch.tid.copy')"
+              />
+            </template>
           </FvTableHeader>
           <FvTableHeader v-else :title="col.title" :data-key="col.key" :header-class="cellClass(col)" />
         </template>
@@ -511,7 +558,15 @@ async function onDownloadRuleInfo() {
       </div>
     </FvCard>
 
-    <ColumnSettingsDrawer v-model="columnsOpen" />
+    <!-- 设置与 Lock / Call 候选由本页 store 注入、确认结果写回本页 store（记忆键独立，不与功能 1 互染）——
+         此前抽屉内部绑死功能 1 的 store：本页表头不随之变化，反而改写了功能 1 的列设置（2026-12-24 修） -->
+    <ColumnSettingsDrawer
+      v-model="columnsOpen"
+      :settings="columns"
+      :lock-items="store.lockObjectOptions"
+      :call-items="store.callSysOptions"
+      @apply="store.applyColumns"
+    />
     <!-- 换选/重开 Compare 清空重取：v-if 双选中才挂载，宿主全新实例天然重取 §4.2 -->
     <RuleCompareDialog
       v-if="comparing"
@@ -523,6 +578,48 @@ async function onDownloadRuleInfo() {
 </template>
 
 <style scoped>
+/* 满高布局链（用户管理页同构，用户定稿 2026-12-24）：页面为 flex 列——两张结果卡均分剩余高度（basis 0）并各自
+   收成 flex 列，FvTable 在卡内收高、表内滚动，卡底操作按钮行固定在滚动区之外。
+   页面整体不出滚动条：结果卡各保底 150px（约表头 + 近一整行 + 按钮行；再抬下限会把搜索卡的查询钮裁掉半截，
+   900px 高实测 172px 档即如此）；空间仍不够时由两张搜索卡按比例收缩、条件区在卡内滚动。
+   卡片间距 3px（用户定稿 2026-12-24：搜索卡→表格卡与用户模块拉齐，原 16px）；Source 表→Target 搜索卡是
+   两个区的分界，保留 16px（mb-4）。两张表的刷新钮 = 再点一次各自区内的「查询」（onSearchSource / onSearchTarget） */
+.vui-analysis-page {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 搜索卡：常规高度下保持自然高；仅当结果卡已到下限仍放不下时才收缩（卡内 .pa-4 条件区滚动） */
+.vui-analysis-page__search {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vui-analysis-page__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 结果卡不描边、圆角与 FvTable 自带圆角同心（用户管理页同构，用户定稿 2026-12-24：表格在卡内的内外边距拉齐） */
+.vui-analysis-page__result {
+  flex: 1 1 0;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--vui-radius-s);
+}
+
+/* 表格外边距 5px（对齐用户管理页——表格自带边框与结果卡边缘留隙） */
+.vui-analysis-page__table {
+  margin: 5px;
+}
+
 /* 检索条件栅格（5 格一行；Target 区 4 格） */
 .vui-analysis-grid {
   display: grid;

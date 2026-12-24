@@ -124,12 +124,13 @@ const toggleCollapse = (n: FvTreeNode) => setCollapsed(n, !collapseMap[n.id])
         />
         <span v-else class="fv-tree__expander fv-tree__expander--placeholder" />
         <!-- 三态样式（用户定稿 2026-10-16）：选中/不选 = Vuetify 原始 glyph 仅换主题色；
-             被动选中 = 外框（far fa-square）+ 中心小实体方框（::after 心） -->
+             被动选中 = 外框（far fa-square）+ 中心小实体方框（::after 心）。
+             2026-12-24 这组样式升为 FvCheckbox small 变体（FvTable 选择列定同款），本组件不再自写 -->
         <FvCheckbox
           icon-only
+          small
           :model-value="stateOf(n) === 'on'"
           :indeterminate="stateOf(n) === 'part'"
-          indeterminate-icon="far fa-square"
           :disabled="readonly"
           @click.stop
           @update:model-value="(v: boolean) => onCheck(n, v)"
@@ -178,37 +179,7 @@ const toggleCollapse = (n: FvTreeNode) => setCollapsed(n, !collapseMap[n.id])
   color: var(--vui-primary);
 }
 
-/* 行选择框缩小（用户定稿 2026-10-16）：默认 24px 盒体在 32px 行内喧宾夺主，收到 16px 档 */
-.fv-tree :deep(.v-selection-control) {
-  min-height: 0;
-}
-
-.fv-tree :deep(.v-selection-control__wrapper) {
-  width: 16px;
-  height: 16px;
-}
-
-/* 选择框三态 glyph 统一主题色（用户定稿 2026-10-16） */
-.fv-tree :deep(.v-selection-control__input .v-icon) {
-  font-size: 16px;
-  color: var(--vui-primary);
-}
-
-/* 被动选中：外层方框中心的小实体方框，与外框留约 4px 空白（16px 框 / 6px 心） */
-.fv-tree :deep(.v-selection-control__input:has(> input[aria-checked="mixed"]) > .v-icon) {
-  position: relative;
-}
-
-.fv-tree :deep(.v-selection-control__input:has(> input[aria-checked="mixed"]) > .v-icon)::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  transform: translate(-50%, -50%);
-  background: currentColor;
-}
+/* 选择框盒体/三态 glyph 样式（16px、主题色、部分选中 6px 心）= FvCheckbox small 变体，2026-12-24 已收口到组件 */
 
 .fv-tree__icon {
   flex: 0 0 auto;

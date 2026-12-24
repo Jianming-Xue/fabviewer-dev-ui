@@ -2,7 +2,11 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 import { fetchRuleInfoPage } from '@/api/telemetry-hub/requests/ruleInfoRequest'
-import { fetchMiscEnvList } from '@/api/telemetry-hub/requests/systemMiscRequest'
+import {
+  fetchMiscCallSysList,
+  fetchMiscEnvList,
+  fetchMiscLockObjectList,
+} from '@/api/telemetry-hub/requests/systemMiscRequest'
 
 import type { MESRuleInfoDto, QueryMESRuleInfoRo } from '@/api/telemetry-hub/types/ruleInfoTypes'
 import { minutesAgo, nowMinute, toApiTime14 } from '@/shared/utils/time'
@@ -85,13 +89,20 @@ function defaultTargetFilters() {
 
 export const useAnalysisStore = defineStore('rule-searching-analysis', () => {
   const envOptions = ref<string[]>([])
+  /** Lock / Call 耗时列候选（列设置抽屉逐项展开用）：进页面查一次，抽屉只读、不再发请求（用户定稿 2026-12-24） */
+  const lockObjectOptions = ref<string[]>([])
+  const callSysOptions = ref<string[]>([])
 
   async function loadOptions() {
-    try {
-      envOptions.value = await fetchMiscEnvList()
-    } catch {
-      envOptions.value = [] // Misc 口径：失败降级空候选不阻断
-    }
+    // 三项并行；单项失败降级空候选不阻断（Misc 口径）
+    const [env, lockObject, callSys] = await Promise.allSettled([
+      fetchMiscEnvList(),
+      fetchMiscLockObjectList(),
+      fetchMiscCallSysList(),
+    ])
+    if (env.status === 'fulfilled') envOptions.value = env.value
+    if (lockObject.status === 'fulfilled') lockObjectOptions.value = lockObject.value
+    if (callSys.status === 'fulfilled') callSysOptions.value = callSys.value
   }
 
   // ===== Source 区（不好的那条；升序 descTime=false §2.5） =====
@@ -249,6 +260,8 @@ export const useAnalysisStore = defineStore('rule-searching-analysis', () => {
 
   return {
     envOptions,
+    lockObjectOptions,
+    callSysOptions,
     loadOptions,
     sourceFilters,
     sourceSelected,

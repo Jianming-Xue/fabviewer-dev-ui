@@ -44,19 +44,28 @@ function onSearch() {
   }
 }
 
+// ===== 表格刷新钮（用户定稿 2026-12-24）：与「查询」钮调用同一接口 =====
+const filterRef = ref<InstanceType<typeof FilterArea>>()
+
+/** 刷新 = 再点一次「查询」：经 FilterArea 同一入口（同一套校验）→ search 事件 → store.search()，
+ *  按搜索卡当前条件重查、游标回第一批 */
+function onRefresh() {
+  filterRef.value?.search()
+}
+
 // ===== 可选列抽屉（§3.3） =====
 const columnsOpen = ref(false)
 
 // ===== Rule Log 弹窗（§4.2）：FvInteractiveDialogHost 体系，编程式打开 =====
-function openRuleLog() {
-  const row = selected.value[0]
-  if (row) void openInteractiveDialog(RuleLogDialog, { row, canDownloadAllLog: can('rule-searching.download-all-log') })
+/** 打开结果表的「选中行」（点击行高亮的那一行，经 ResultTable 抛上来；用户定稿 2026-12-24——不再取勾选行） */
+function openRuleLog(row: MESRuleInfoDto) {
+  void openInteractiveDialog(RuleLogDialog, { row, canDownloadAllLog: can('rule-searching.download-all-log') })
 }
 
-// ===== Hang 弹框（§3.5：本期入口恒置灰，链路先备好——落库启用后接 open-hang 事件即可） =====
-function openHang() {
-  const row = selected.value[0]
-  if (row) void openInteractiveDialog(HangDialog, { row })
+// ===== Hang 弹框（§3.5）：Server Hang 列 hangCount>0 的行内钮点开，按**被点的那一行**取明细
+// （不取勾选行——Hang 钮每行一个，与勾选状态无关；2026-12-24 Hang 落库、入口启用） =====
+function openHang(row: MESRuleInfoDto) {
+  void openInteractiveDialog(HangDialog, { row })
 }
 
 // ===== Raw Log（§4.3）：勾选行 lines[{startLineId,startTime}] → 物理文件级 .zip 下载 =====
@@ -106,22 +115,65 @@ async function onExport() {
 </script>
 
 <template>
-  <section>
-    <h1 class="text-h5 font-weight-bold mb-4">{{ t('ruleSearch.nav.label') }}</h1>
-
-    <!-- 上：搜索区 -->
-    <FilterArea @search="onSearch" />
+  <!-- vui-fill（tokens.css 满高页约定，用户定稿 2026-12-24）：页面整体不滚动，纵向滚动只发生在结果表的
+       表格区。此前根节点漏挂——表格随行数无限长高、整页滚动，触底续拉退化成「查询即全量拉取」 -->
+  <section class="vui-rule-search-page vui-fill">
+    <!-- 上：搜索区（页名由顶栏面包屑承载，卡上不再重复大字——用户定稿 2026-12-24） -->
+    <FilterArea ref="filterRef" class="vui-rule-search-page__search" @search="onSearch" />
 
     <!-- 中：结果列表 / 下：选中行操作按钮（ResultTable 内） -->
     <ResultTable
+      class="vui-rule-search-page__result"
       :can-download-raw-log="can('rule-searching.download-raw-log')"
       @export="onExport"
       @open-rule-log="openRuleLog"
       @raw-log="onRawLog"
       @open-hang="openHang"
       @open-columns="columnsOpen = true"
+      @refresh="onRefresh"
     />
 
-    <ColumnSettingsDrawer v-model="columnsOpen" />
+    <!-- 设置与 Lock / Call 候选由本页 store 注入、确认结果写回本页 store（抽屉为功能 1 / 功能 2 共用件） -->
+    <ColumnSettingsDrawer
+      v-model="columnsOpen"
+      :settings="columns"
+      :lock-items="store.options.lockObject"
+      :call-items="store.options.callSys"
+      @apply="store.applyColumns"
+    />
   </section>
 </template>
+
+<style scoped>
+/* 满高布局链（用户管理页同构）：页面为 flex 列——结果卡吃掉剩余高度并自身收成 flex 列，
+   FvTable 在卡内收高、表内滚动，卡底操作按钮行固定在滚动区之外。
+   卡片间距 3px（用户定稿 2026-12-24：与用户模块搜索卡→表格卡间距拉齐，原 24px）。
+   页面整体不出滚动条（用户定稿 2026-12-24）：结果卡保底 220px（约表头 + 两行 + 按钮行）；
+   空间仍不够时由搜索卡收缩、条件区在卡内滚动（FilterArea .vui-filter-area__body） */
+.vui-rule-search-page {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 搜索卡：常规高度下保持自然高（下方有余量时不收缩）；仅当结果卡已到下限仍放不下时才收缩 */
+.vui-rule-search-page__search {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 结果卡：basis 0 + grow 1 ＝ 恰好吃掉剩余高度。basis 必须为 0——若取内容高，
+   搜索卡会按比例分摊收缩、被上万像素的表格内容挤扁。
+   卡不描边、圆角与 FvTable 自带圆角同心（用户管理页同构，用户定稿 2026-12-24：表格在卡内的内外边距拉齐） */
+.vui-rule-search-page__result {
+  flex: 1 1 0;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--vui-radius-s);
+}
+</style>

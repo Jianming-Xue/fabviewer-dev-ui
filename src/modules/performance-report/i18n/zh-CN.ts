@@ -16,7 +16,8 @@ export default {
     common: {
       startTime: '开始时间',
       endTime: '结束时间',
-      environment: 'Environment',
+      environment: '环境',
+      environmentRequired: '请选择环境',
       serverCategory: 'Server Category',
       ruleResult: 'Rule Result',
       ruleName: 'Rule 名称',
@@ -95,6 +96,7 @@ export default {
         cost: 'Hang 耗时',
         startLog: '开始行日志',
         endLog: '结束行日志',
+        copyLog: '复制日志',
       },
       ruleLog: {
         title: 'Rule Log',

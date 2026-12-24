@@ -3,7 +3,9 @@ import type { CostBreakDownDto } from './types'
 /**
  * MES Rule 信息检索域类型（模块 1 · 功能 1，doc 01 冻结 v1.0.0 口径，2026-12-16 按新契约重写）：
  * 入参 Ro / 出参 Dto；游标逐批（CursorPageDto 公共壳，前端原样回传不解析）；
- * 时间 wire 一律 14 位 yyyyMMddHHmmss（界面分钟精度、传参前补 00）；耗时字段毫秒存、UI 秒显。
+ * 时间：wire 一律 14 位 yyyyMMddHHmmss。查询时间窗由 store 编码后放进 Ro（界面分钟精度、传参前补 00）；
+ * 出参行时间由请求层入站解码成 'YYYY-MM-DD HH:mm:ss'（2026-12-24，时间列显示口径同关键字监控配置页），
+ * 回传接口 9 / 10 / 11 时原样传、请求层再编码回 wire。耗时字段毫秒存、UI 秒显。
  */
 
 /** 接口 7 · rule_info/page 入参（条件平铺顶层，无 parameters 嵌套；doc 01 §5.1） */
@@ -50,11 +52,12 @@ export interface MESRuleInfoDto {
   ruleName: string
   /** 只有 Rule / TXN 两个值，兼作区分列 */
   requestType: string
-  /** 块首行时间（与入参时间窗 startTime 同名不同义），yyyyMMddHHmmss */
+  /** 块首行时间（与入参时间窗 startTime 同名不同义）；入站已解码为 'YYYY-MM-DD HH:mm:ss'，
+   *  回传接口 9 / 10 / 11 原样传（请求层编码回 wire） */
   startTime: string
   endTime: string
   ruleResult: string
-  /** 单值（doc §5.1 出参表+样例；列对照表写多值——联调核对点） */
+  /** 单值（doc §5.1 出参表+样例；2026-12-24 用户确认单值，列显示同 Rule Name） */
   tid: string
   errorCode: string[]
   eqpId: string[]
@@ -67,7 +70,7 @@ export interface MESRuleInfoDto {
   unaccountedCost: number
   /** 进行中 / 已完成 / 中断 / 超时封口（可选列，默认不显示） */
   execStatus: string
-  /** HANG_LIST 长度；>0 可点击、=0 不可点击（本期 Hang 未落库恒 0 态演示） */
+  /** HANG_LIST 长度；>0 行内钮可点开 Hang 明细弹窗、=0 不可点（2026-12-24 Hang 已落库，入口启用） */
   hangCount: number
   /** 动态耗时列数据源：item(LOCK/CALL) + group 命中那条取 summary */
   costBreakDown: CostBreakDownDto[]
@@ -81,9 +84,9 @@ export interface MESRuleLineLogDto {
   cursor: string
 }
 
-/** 接口 10 · rule_info/hang_list 出参条目（doc 01 §5.4；本期按钮不可用、结构先备好） */
+/** 接口 10 · rule_info/hang_list 出参条目（doc 01 §5.4；Server Hang 列弹窗的数据源） */
 export interface MESRuleHangInfoDto {
-  /** 开始行 / 结束行的日志时间，yyyyMMddHHmmss */
+  /** 开始行 / 结束行的日志时间；入站已解码为 'YYYY-MM-DD HH:mm:ss' */
   startTime: string
   endTime: string
   /** 毫秒，展示秒 3 位小数 */
@@ -105,7 +108,7 @@ export interface DownloadMESRawLogRo {
 export interface DownloadMESRawLogLine {
   /** 块首行身份串（接口 7 出参） */
   startLineId: string
-  /** 块首行时间 yyyyMMddHHmmss（接口 7 出参） */
+  /** 块首行时间：取接口 7 出参原值（UI 格式；请求层出站编码回 wire 14 位） */
   startTime: string
 }
 
@@ -113,6 +116,6 @@ export interface DownloadMESRawLogLine {
 export interface DownloadMESFullLogRo {
   /** 块文档 _id（接口 7 出参） */
   blockId: string
-  /** 块首行时间 yyyyMMddHHmmss（定块索引名） */
+  /** 块首行时间（定块索引名）：取接口 7 出参原值（UI 格式；请求层出站编码回 wire 14 位） */
   startTime: string
 }

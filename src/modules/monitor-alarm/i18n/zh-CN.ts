@@ -1,23 +1,27 @@
 /** Monitor-Alarm 模块词典（2026-11-11 模块搬迁自 config 模块整段移入：logMonitor/srvHangMonitor/alarm
- *  三子树；键根 config.* → monitorAlarm.*；nav.label 改组名、新增 nav.config 叶子菜单键） */
+ *  三子树；键根 config.* → monitorAlarm.*；nav.label 改组名、新增 nav.config 叶子菜单键；
+ *  2026-12-24 增模块2 · 05 / 06 告警展示两页（alarmView 两层：monitorAlarm.alarmView 两页共用词 +
+ *  各域 alarmView 页面专有词）与 07 监控 Dashboard（dashboard 子树）） */
 export default {
   monitorAlarm: {
     nav: {
       root: '监控告警',
-      rootDesc: 'MES 日志关键字与服务挂起的监控告警：配置（本期）/ 查看与解决（规划）',
+      rootDesc: 'MES 日志关键字与服务挂起的监控告警：配置 / 查看与解决',
     },
     logMonitor: {
       nav: {
         label: 'MES日志关键字监控',
-        // 二级组下叶子菜单（2026-11-11 模块搬迁用户定稿：现有页改名「配置」，查看/解决规划中）
+        // 二级组下叶子菜单：配置（2026-11-11 模块搬迁）+ 查看与解决（模块2 · 05，2026-12-24）
         config: '配置',
+        viewResolve: '查看与解决',
         labelDesc: '维护关键字告警规则与通知配置：环境 × 项目 × 关键字',
       },
-      // 三动作权限点（文档 v1.1.0 §3.1；Update 兼管列表启停开关）
       control: {
         create: '新增规则',
         update: '编辑规则（含启停开关）',
         delete: '删除规则',
+        // 解决动作权限点（模块2 · 05 §2.1：同时管控行内 Resolved 开关与批量 Resolve 钮）
+        resolve: '解决告警（含 Resolved 开关与批量解决）',
       },
       search: {
         placeholder: '搜索 项目 / 描述 / 环境 / 关键字',
@@ -75,19 +79,39 @@ export default {
       toast: {
         saved: '规则已保存',
       },
+      // ===== 05 关键字告警展示页专有词（2026-12-24；两页共用词在 monitorAlarm.alarmView） =====
+      alarmView: {
+        summaryColumns: {
+          remainingCount: '剩余未处理数量',
+          totalCount: '总数量',
+          totalResolvedCount: '总解决数量',
+          dailyCount: '今日问题数量',
+          dailyResolvedCount: '今日解决数量',
+          lastAlarmTime: '上次通知时间',
+        },
+        detailTitle: '告警明细',
+        currentGroup: '当前查看：{item}（{environment}）',
+        detailColumns: {
+          lotId: 'LotId',
+          issueMessage: '问题消息',
+        },
+      },
     },
     // ===== MES 服务挂起监控配置（模块2 · 03，文档 2026-11-10 配置侧定稿、同日前端实现） =====
     srvHangMonitor: {
       nav: {
         label: 'MES服务挂起监控',
         config: '配置',
+        // 查看与解决叶子（模块2 · 06，2026-12-24）
+        viewResolve: '查看与解决',
         labelDesc: '维护环境级 Server Hang / Endless Rule 告警阈值与通知配置',
       },
-      // 三动作权限点（文档 v1.1.0 §3.1；Update 兼管列表启停开关）
       control: {
         create: '新增配置',
         update: '修改配置（含启停开关）',
         delete: '删除配置',
+        // 解决动作权限点（模块2 · 06 §2.1：同时管控行内 Resolved 开关与批量 Resolve 钮）
+        resolve: '解决告警（含 Resolved 开关与批量解决）',
       },
       columns: {
         environment: '环境',
@@ -103,11 +127,13 @@ export default {
       },
       form: {
         environmentHint: '一个环境仅一行配置；编辑时不可改，需删除重建',
-        maxDelayHint: '单位秒（1~65535 整数）：Rule 日志断流超过该时长 → 报 Server Hang 告警',
+        // maxDelay 取值范围 5~300 秒（后端 telemetry-hub v1.0.4，2026-12-24 定）
+        maxDelayHint: '单位秒（5~300 整数，即不小于 5 秒、不大于 5 分钟）：Rule 日志断流超过该时长 → 报 Server Hang 告警',
         maxRuleCostHint: '单位秒（1~65535 整数）：单 Rule 写日志超过该时长 → 报 Endless Rule 告警',
       },
       validation: {
-        thresholdRange: '仅限大于 0 且不超过 65535 的整数',
+        maxDelayRange: '仅限 5 ~ 300 的整数（不小于 5 秒、不大于 5 分钟）',
+        maxRuleCostRange: '仅限大于 0 且不超过 65535 的整数',
       },
       warn: {
         enableTitle: '启用配置',
@@ -118,6 +144,14 @@ export default {
         submitCreateMsg: '确认新增该配置？保存后下一轮生效。',
         submitUpdateMsg: '确认保存修改？保存后下一轮生效。',
         deleteMsg: '删除后该环境停止告警扫描（下一轮生效）；已产生的告警永久保留。确认删除？',
+      },
+      // ===== 06 Server Hang 告警展示页专有词（2026-12-24；两页共用词在 monitorAlarm.alarmView） =====
+      alarmView: {
+        columns: {
+          issueType: '问题类型',
+          serverId: '服务ID',
+          hangStartTime: '挂起开始时间',
+        },
       },
     },
     // ===== 告警通知配置编辑器（模块2 · 01 §3.4 公共组件 AlarmCfgEditor 文案，两功能页共用） =====
@@ -144,6 +178,61 @@ export default {
         openIdRule: 'open_id 须为 ou_ 前缀 + 字母数字（如 ou_7d3a91c2e4f6）',
         webhookRule: '须为飞书群机器人 webhook 地址（https://open.feishu.cn/open-apis/bot/v2/hook/…）',
       },
+    },
+    // ===== 告警展示两页共用词（模块2 · 05 / 06，2026-12-24）：工具栏 / 共有列 / 解决弹窗 / More Info。
+    //     重叠列沿用本模块 2026-11-11 定稿术语（优先级 / 最大延迟耗时 / 最大Rule执行耗时 / Rule 名称），
+    //     文档 06 的「等级 / 最大延迟 / 最大耗时」不采用 =====
+    alarmView: {
+      environment: '环境',
+      environmentHint: '留空 = 不限环境',
+      previousDays: '过去天数',
+      previousDaysHint: '统计窗口含今天共 N 个自然日：1~60 的正整数；留空按 30 天',
+      previousDaysRange: '仅限 1~60 的正整数（留空按 30 天）',
+      priority: '优先级',
+      hostIp: '主机IP',
+      ruleName: 'Rule 名称',
+      ruleMessage: 'Rule消息',
+      tid: 'TID',
+      issueTime: '问题时间',
+      reportTime: '报告时间',
+      alarmed: '是否通知',
+      resolved: '是否解决',
+      yes: '是',
+      no: '否',
+      onlyUnresolved: '只看未解决',
+      resolve: '解决',
+      alarmLog: 'Alarm Log',
+      moreInfo: '更多信息',
+      loadErrorTitle: '告警加载失败',
+      // 解决弹窗（录入 Resolved Comment）
+      resolveTitle: '解决告警',
+      resolveMsg: '将解决 {n} 条告警。解决后不可改回未解决。',
+      resolvedComment: '解决备注',
+      resolvedCommentRequired: '解决备注不可为空',
+      resolvedToast: '已解决 {n} 条告警',
+      // More Info 弹框
+      moreInfoTitle: '告警详情',
+      ruleMessageFull: 'Rule Message',
+      parsedParams: '解析后的请求参数',
+      expand: '展开',
+      collapse: '折叠',
+      resolvedTime: '解决时间',
+      resolvedUser: '解决人',
+    },
+    // ===== 07 监控 Dashboard（Home 页钩子挂载、无权限管控，2026-12-24） =====
+    dashboard: {
+      title: '监控 Dashboard',
+      autoRefresh: 'Auto Refresh',
+      alarmTitle: '未解决报警',
+      alarmDetail: 'Alarm Detail',
+      function: '功能',
+      loadingTitle: 'FAB / LIST Server Loading',
+      focusedEnv: '关注环境：{env}',
+      noData: '暂无数据',
+      updatedAt: '更新于 {time}',
+      refreshFailed: '刷新失败',
+      zoomOut: '回退上一级',
+      resetZoom: '重置视图',
     },
   },
 }

@@ -32,6 +32,8 @@ export default {
     nextPage: 'Next page',
     lastPage: 'Last page',
     total: '{n} items in total',
+    // Plural-neutral: FvTable calls t() without a plural choice, so "1 rows selected" would show for a single row
+    selectedCount: '{n} selected',
     perPage: '{n} / page',
     seconds: 's',
     operation: 'Actions',
@@ -51,6 +53,7 @@ export default {
     httpError: 'Request failed (HTTP {code})',
     httpUnauthorized: 'Unauthorized: token missing or expired, please sign in again',
     requestTimeout: 'Request timed out, please try again later',
+    messageParseFailed: 'Message could not be parsed',
   },
   dialog: {
     success: 'Success',
@@ -60,7 +63,8 @@ export default {
     confirm: 'Confirm',
   },
   time: {
-    mustLaterThan: '(must be later than start)',
+    // Hint on the end time: the rule is start <= end with the same minute allowed (validateTimeRange), so "cannot be earlier" not "must be later" (2026-12-24)
+    mustLaterThan: '(cannot be earlier than the start time)',
     formatHint: 'YYYY-MM-DD HH:mm',
   },
   timer: {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 
@@ -26,7 +26,8 @@ const { filters, options, moreShown } = storeToRefs(store)
 
 const emit = defineEmits<{ search: [] }>()
 
-// ===== 即时校验（§2.8：输入即校验，标红 + 行内文案；Search 被拦住） =====
+// ===== 即时校验（§2.8 原「点 Search 才校验 Server Number」已改即时；输入即校验、错误落控件=红描边 + 右上角徽标，
+//        任一不合法即禁用查询钮——2026-12-24 用户定稿，与功能 3 原始日志下载同口径） =====
 
 const timeIssues = computed(() => validateTimeRange(filters.value.startTime, filters.value.endTime))
 const startErrors = computed(() =>
@@ -73,24 +74,29 @@ const maxCostErrors = computed(() => {
   return []
 })
 
-/** Server Number 只在点 Search 那一刻校验（§2.8） */
-const serverNumberErrors = ref<string[]>([])
+/** Server Number 校验（原 §2.8「只在点 Search 那一刻校验」，2026-12-24 用户定稿改即时——填错即红 Hint + 查询禁用，与功能 3 同口径） */
+const serverNumberErrors = computed(() =>
+  filters.value.serverCategory &&
+  filters.value.serverNumber &&
+  normalizeServerNumbers(filters.value.serverNumber) === null
+    ? [t('validation.serverNumber')]
+    : [],
+)
 
-/** 汇总全部校验结果，供 Search 拦截 */
-function allIssues(): string[] {
-  const errs: string[] = []
-  errs.push(...startErrors.value, ...endErrors.value)
-  errs.push(...eqpErrors.value, ...carrierErrors.value, ...lotErrors.value)
-  errs.push(...minCostErrors.value, ...maxCostErrors.value)
-  serverNumberErrors.value = []
-  if (filters.value.serverCategory && filters.value.serverNumber) {
-    if (normalizeServerNumbers(filters.value.serverNumber) === null) {
-      serverNumberErrors.value = [t('validation.serverNumber')]
-      errs.push(t('validation.serverNumber'))
-    }
-  }
-  return errs
-}
+/** 全部校验结果即时汇总——Hint 与查询禁用共用同一源 */
+const allIssues = computed<string[]>(() => [
+  ...startErrors.value,
+  ...endErrors.value,
+  ...eqpErrors.value,
+  ...carrierErrors.value,
+  ...lotErrors.value,
+  ...minCostErrors.value,
+  ...maxCostErrors.value,
+  ...serverNumberErrors.value,
+])
+
+/** 查询禁用（用户定稿 2026-12-24，同功能 3）：必要条件不填 / 任一项填错即禁用 */
+const searchDisabled = computed(() => allIssues.value.length > 0)
 
 // ===== 联动（§2.7） =====
 
@@ -115,9 +121,9 @@ function onMaxClear() {
 // ===== 按钮（§2.5 / §2.6） =====
 
 function onSearch() {
-  const errs = allIssues()
+  const errs = allIssues.value
   if (errs.length > 0) {
-    // 校验不通过：按钮可点但拦住，弹公共警告 Toast（提交拦截口径）
+    // 查询钮此时已禁用，此路仅表格刷新钮（同一入口）可达——弹公共警告 Toast 说明拦在哪一项
     toast.warning(errs[0] ?? '')
     return
   }
@@ -126,13 +132,16 @@ function onSearch() {
 
 function onReset() {
   store.reset()
-  serverNumberErrors.value = []
 }
+
+/** 表格刷新钮入口（用户定稿 2026-12-24）：刷新与「查询」钮走同一段逻辑——同一套校验拦不住才发请求、
+ *  经 search 事件由页面调同一接口重查（游标回第一批）。RuleSearchView 经 ref 调用 */
+defineExpose({ search: onSearch })
 </script>
 
 <template>
-  <FvCard border class="mb-6">
-    <div class="pa-6">
+  <FvCard border>
+    <div class="pa-6 vui-filter-area__body">
       <!-- 栅格 5 列 × N 行（§2.1：平铺 12 项排 5/5/2） -->
       <div class="vui-filter-grid">
         <!-- 行 1 -->
@@ -157,13 +166,16 @@ function onReset() {
           :error-messages="serverNumberErrors"
           placeholder="1,2,3"
         />
-        <!-- 时间对：FvTimer 分钟精度（秒段/秒轮隐藏）；不启用 clearable（用户定稿） -->
+        <!-- 时间对：FvTimer 分钟精度（秒段/秒轮隐藏）；不启用 clearable（用户定稿）。
+             本页唯一必要条件＝时间对（doc01 §2 其余条件皆选填），带红星、不填/填错即红 Hint 并禁用查询
+             （2026-12-24 用户定稿，与功能 3 同口径） -->
         <FvTimer
           v-model="filters.startTime"
           mode="datetime"
           precision="minute"
           :label="t('ruleSearch.filter.startTime')"
           :error-messages="startErrors"
+          required
         />
         <FvTimer
           v-model="filters.endTime"
@@ -173,6 +185,7 @@ function onReset() {
           :error-messages="endErrors"
           :hint="t('time.mustLaterThan')"
           show-hint
+          required
         />
 
         <!-- 行 2 -->
@@ -219,7 +232,7 @@ function onReset() {
         <FvSwitch
           v-model="filters.descTime"
           :label="t('ruleSearch.filter.descTime')"
-          class="mt-1"
+          class="vui-filter-switch"
         />
 
         <!-- 折叠区 4 项（默认收起；收起那一刻值已清空） -->
@@ -248,18 +261,34 @@ function onReset() {
           {{ moreShown ? t('common.collapseMore') : t('common.expandMore') }}
         </FvPrimaryButton>
         <FvNormalButton @click="onReset">{{ t('common.reset') }}</FvNormalButton>
-        <FvPrimaryButton @click="onSearch">{{ t('common.search') }}</FvPrimaryButton>
+        <FvPrimaryButton :disabled="searchDisabled" @click="onSearch">{{ t('common.search') }}</FvPrimaryButton>
       </div>
     </div>
   </FvCard>
 </template>
 
 <style scoped>
+/* 满高页配合（RuleSearchView，用户定稿 2026-12-24）：窗口过矮、结果卡已到高度下限时本卡收缩，
+   条件区在卡内滚动——页面整体不出滚动条；常规高度下卡不收缩，本规则不产生滚动条 */
+.vui-filter-area__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 /* 条件区 5 列 × N 行栅格（§2.1；窄屏自动降列） */
 .vui-filter-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px 16px;
+}
+
+/* Desc Time 开关与同行输入框盒纵向居中（用户定稿 2026-12-24）。栅格行高由输入框撑出
+   （上 3 外距 + 24 label 区 + 36 盒 + 下 7 外距），开关根若随行拉伸再居中会比输入框盒高 8px；
+   改为贴行底 + 同款 7px 下外距——36px 高的开关正好落在输入框盒区，左右 3px 同步字段外距 */
+.vui-filter-switch {
+  align-self: end;
+  margin: 0 3px 7px;
 }
 
 @media (max-width: 1280px) {

@@ -66,8 +66,6 @@ export const useRawLogStore = defineStore('rule-searching-raw-log', () => {
   const selected = ref<RawLogFileDto[]>([])
   const loading = ref(false)
   const loadError = ref(false)
-  /** 是否已查询过（区分「未查询引导」与「空结果」） */
-  const searched = ref(false)
 
   async function search(): Promise<void> {
     const f = filters.value
@@ -83,7 +81,6 @@ export const useRawLogStore = defineStore('rule-searching-raw-log', () => {
         startTime: toApiTime14(f.startTime),
         endTime: toApiTime14(f.endTime),
       })
-      searched.value = true
     } catch {
       loadError.value = true
       rows.value = []
@@ -92,16 +89,14 @@ export const useRawLogStore = defineStore('rule-searching-raw-log', () => {
     }
   }
 
-  /** 重置：条件恢复默认、列表清空回未查询态（已选一并清空）、不自动查询（§2.4） */
+  /** 重置：条件恢复默认、列表清空（已选一并清空）、不自动查询（§2.4） */
   function reset() {
     filters.value = defaultFilters()
     rows.value = []
     selected.value = []
-    searched.value = false
     loadError.value = false
   }
 
-  const hasRows = computed(() => rows.value.length > 0)
   /** Download 可用：选中 ≥1 行且未超 10 文件（§4.1） */
   const canDownload = computed(() => selected.value.length >= 1 && selected.value.length <= RAW_LOG_DOWNLOAD_LIMIT)
   const overLimit = computed(() => selected.value.length > RAW_LOG_DOWNLOAD_LIMIT)
@@ -115,10 +110,8 @@ export const useRawLogStore = defineStore('rule-searching-raw-log', () => {
     selected,
     loading,
     loadError,
-    searched,
     search,
     reset,
-    hasRows,
     canDownload,
     overLimit,
   }

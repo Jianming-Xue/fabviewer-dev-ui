@@ -16,6 +16,7 @@ export default {
       startTime: 'Start Time',
       endTime: 'End Time',
       environment: 'Environment',
+      environmentRequired: 'Environment is required',
       serverCategory: 'Server Category',
       ruleResult: 'Rule Result',
       ruleName: 'Rule Name',
@@ -94,6 +95,7 @@ export default {
         cost: 'Hang Cost',
         startLog: 'Start Line Log',
         endLog: 'End Line Log',
+        copyLog: 'Copy log',
       },
       ruleLog: {
         title: 'Rule Log',

@@ -11,7 +11,8 @@ import type { ServerHangMonitorCfgDto, ServerHangMonitorCfgRo } from '../types/s
  * 出参统一壳 { code, success, errMsg, data, txId }（logMonitorCfgMock 同口径）。
  * list 全量无分页（env 升序）；environment 唯一键——POST 已存在即拒（SrvHangMonitorCfgExists）、
  * PUT/DELETE 不存在即拒（SrvHangMonitorCfgNotFound）；DELETE 与 state 的 enabled 走 URL query（srv_hang_cfg 实测口径）。
- * 阈值校验：maxDelay/maxRuleCost 整数 >0 且 ≤65535；通知配置校验与 logMonitorCfgMock 同源
+ * 阈值校验：maxDelay 整数 5~300（秒，2026-12-24 后端收窄）/ maxRuleCost 整数 1~65535，越界报 ParameterOutOfRange；
+ * 通知配置校验与 logMonitorCfgMock 同源
  * （间隔 2~99999 整数 / 邮箱格式 / 飞书 webhook 与 open_id 格式，公共件 alarmCfgMockUtils）。审计时间说 wire
  * （YYYYMMDDHHmmss），解码归请求层；feishuGroups 同样说 wire（Key=群机器人 webhook 地址、单个 open_id 出字符串）。
  */
@@ -96,10 +97,13 @@ function validateRo(input: ServerHangMonitorCfgRo): string | null {
   if (!input || !input.environment || !input.priority || !input.alarmCfg) {
     return '缺少必填参数（RequireParameterMissing）'
   }
-  for (const [name, v] of [['MaxDelay', input.maxDelay], ['MaxRuleCost', input.maxRuleCost]] as const) {
-    if (!Number.isInteger(v) || v <= 0 || v > 65535) {
-      return `${name} 须为大于 0 且不超过 65535 的整数（ParameterInvalid）`
-    }
+  // maxDelay 5~300 秒（后端 v1.0.4 收窄，2026-12-24 定）；maxRuleCost 照旧 1~65535。
+  // 越界报 ParameterOutOfRange，errMsg 带参数名、取值与允许范围（后端 2026-12-24 定）
+  if (!Number.isInteger(input.maxDelay) || input.maxDelay < 5 || input.maxDelay > 300) {
+    return `参数 maxDelay 取值超出允许范围（ParameterOutOfRange）：${String(input.maxDelay)}，允许 5~300 的整数（不小于 5 秒、不大于 5 分钟）`
+  }
+  if (!Number.isInteger(input.maxRuleCost) || input.maxRuleCost <= 0 || input.maxRuleCost > 65535) {
+    return `参数 maxRuleCost 取值超出允许范围（ParameterOutOfRange）：${String(input.maxRuleCost)}，允许 1~65535 的整数`
   }
   if (!ENVS.includes(input.environment)) {
     return `环境不在候选集（EnvironmentNotAllowed）：${input.environment}，请先在 System Misc 的 mes.global.environments 维护`

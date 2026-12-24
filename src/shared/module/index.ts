@@ -61,6 +61,17 @@ export interface FvModule {
   features: FvFeature[]
   /** 模块私有词典（键名以模块 id 为命名空间） */
   messages: FvModuleMessages
+  /** Home 页钩子（2026-12-24 用户定稿）：声明即把该组件挂到首页，进入 Home 时经 registry 取钩子渲染；
+   *  **全局只允许一个模块声明**（首页只有一个挂载位，多声明属配置错误——registry 守卫报错并取模块序首个） */
+  home?: FvHomeHook
+}
+
+/** Home 页钩子：模块自己指定要挂到首页的组件（非菜单页、不进路由表；权限管控归组件自己决定要不要做） */
+export interface FvHomeHook {
+  /** 钩子 ID（全局唯一，同 FvFeature.id 口径） */
+  id: string
+  /** 挂到 Home 的组件（懒加载，同叶子功能 component 口径） */
+  component: NonNullable<FvFeature['component']>
 }
 
 /* 2026-10-16 收敛：FvNavNode / FvPermissionEntry / FvPermissionFeatureNode /

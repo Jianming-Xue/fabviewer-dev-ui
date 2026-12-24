@@ -345,7 +345,7 @@ async function save() {
 
 <style scoped>
 /* 状态开关行：与字段区同距，开关 + 文案左对齐；
-   栅格/跨列/FvTimer 拉满均在 tokens.css 共用段（.vui-user-form-grid） */
+   栅格/跨列在 tokens.css 共用段（.vui-user-form-grid）；FvTimer 拉满所在列为组件默认 */
 .vui-user-form__switch {
   display: flex;
   align-items: center;

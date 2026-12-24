@@ -5,7 +5,8 @@ import { useI18n } from 'vue-i18n'
 import FvInteractiveDialog from '@/shared/dialog/FvInteractiveDialog.vue'
 import { fetchRuleInfoDetail } from '@/api/telemetry-hub/requests/ruleInfoRequest'
 import FvSpinner from '@/shared/components/FvSpinner.vue'
-import { parseFirstLine } from '../utils/firstLineParser'
+import FvNormalButton from '@/shared/components/FvNormalButton.vue'
+import { parseMESRequestMessage } from '@/shared/utils/mesRequestMessageParser'
 import { compareFirstLine, compareLogs } from '../utils/compare'
 
 import type { MESRuleInfoDto } from '@/api/telemetry-hub/types/ruleInfoTypes'
@@ -87,8 +88,8 @@ function computeCompare(): void {
     topBox.value = null // 消息行未加载到（继续拉，拉完仍无=解析失败态）
     return
   }
-  const sp = parseFirstLine(s.value.lines[si] ?? '')
-  const tp = parseFirstLine(tt.value.lines[ti] ?? '')
+  const sp = parseMESRequestMessage(s.value.lines[si] ?? '')
+  const tp = parseMESRequestMessage(tt.value.lines[ti] ?? '')
   topBox.value = compareFirstLine(sp, tp)
   // 下框：标志串行之外的原文（原始行号=全量行号；短侧留空补齐在 compareLogs 内）
   logRows.value = compareLogs(

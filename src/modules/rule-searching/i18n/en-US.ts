@@ -77,8 +77,11 @@ export default {
       sameAs: 'Same {field}',
     },
     drawer: {
+      /** Drawer title bar */
+      title: 'Select columns to display',
       hideable: 'Hideable columns',
-      optional: 'Optional columns',
+      /** Lower half: columns that are off by default and appear only when checked (EXEC_STATUS + Lock / Call) */
+      showable: 'Optional columns',
       lockObject: 'Lock Object',
       callSys: 'Call Sys',
     },
@@ -96,7 +99,12 @@ export default {
       cost: 'Cost',
       startLog: 'Start row log',
       endLog: 'End row log',
-      disabledTip: 'Server Hang data is not ingested yet; enabled once available',
+      /** Copy button on abbreviated log cells (aria-label / tooltip); success feedback reuses common.copied */
+      copyLog: 'Copy log',
+    },
+    tid: {
+      /** Copy button on abbreviated TID cells (aria-label / tooltip); success feedback reuses common.copied */
+      copy: 'Copy TID',
     },
     exportName: 'RuleInfo',
     analysis: {
@@ -117,7 +125,6 @@ export default {
     },
     rawLog: {
       fileName: 'File Name',
-      total: '{n} files in total',
       downloadTip: 'Up to 10 files per download',
       listFailed: 'Search failed',
     },

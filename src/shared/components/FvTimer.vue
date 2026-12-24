@@ -28,9 +28,15 @@ import FvNormalButton from './FvNormalButton.vue'
  * - 两位段（月/日/时/分/秒）唯一解时自动补全两位并跳格（如分输 '6' → '06'）；
  *   年不补零，离开时不足 4 位或越界 → 自动修正为当年；
  * - 尾部图标统一 fas fa-clock，颜色随字段文本色（与 FvTextInput 字段图标一致）；
+ * - 输入框撑满根宽（2026-12-24 用户定稿，原 tokens.css .vui-user-form-grid 栅格段拉满配方下沉为组件默认）：
+ *   根随容器拉伸（栅格格子/块级流）时框拉满、段输入等比伸展、时钟钮被推到框右缘；根按内容定宽（横排条）时外观不变。
+ *   label 区合计 24px 与 Vuetify 字段同值——同排混排时框上下缘对齐；
  * - errorMessages（外部跨字段校验，与内部红提示同走右上角错误图标徽标、红描边）/ hint+showHint
  *   （2026-10-20 与 FvTextInput 统一：提示词经 label 后问号图标 tooltip，底部消息行废止）/
  *   clearable+clear 事件（清空全部段并通知父级联动默认值）——供检索表单等场景替换自建时间控件（2026-10-19）。
+ * - required（2026-12-24 补齐：字段外观契约 label / hint / showHint / required 与 FvTextInput/FvTextSelect 同款）：
+ *   label 前红星——纯视觉标志不做校验，必填拦截仍由调用点负责。此前未声明该 prop，调用点传的 required
+ *   落到根 div 成无效属性、红星不显示（性能报告五页的时间条件即此情形）。
  * 表格展示变体 FvTimerCell 待验收后派生。
  */
 type TimerMode = 'date' | 'time' | 'datetime'
@@ -66,6 +72,8 @@ const props = withDefaults(
     fillOnEmptyBlur?: boolean
     /** 显示清除钮（有内容时）；点击清空全部段并触发 clear 事件供父级联动默认值 */
     clearable?: boolean
+    /** 必填标志（字段外观契约，同 FvTextInput/FvTextSelect）：label 前红星；纯视觉，校验仍由调用点负责 */
+    required?: boolean
   }>(),
   {
     modelValue: '',
@@ -80,6 +88,7 @@ const props = withDefaults(
     showHint: false,
     fillOnEmptyBlur: false,
     clearable: false,
+    required: false,
   },
 )
 
@@ -556,7 +565,8 @@ watch(menu, (open) => {
 <template>
   <div class="fv-timer" :class="{ 'fv-timer--disabled': props.disabled }">
     <div v-if="props.label" class="fv-timer__label">
-      {{ props.label }}
+      <!-- 必填红星紧贴 label 文字（同 FvTextInput）；label 与问号图标间的既有空格保持不动 -->
+      <span v-if="props.required" class="fv-field__required-star">*</span>{{ props.label }}
       <v-tooltip v-if="props.showHint && props.hint" :text="props.hint" content-class="vui-table-tip">
         <template #activator="{ props: tipProps }">
           <span v-bind="tipProps" class="fv-field__hint-icon"><v-icon size="13">fas fa-circle-question</v-icon></span>
@@ -763,7 +773,9 @@ watch(menu, (open) => {
   font-size: 13px;
   line-height: 18px;
   color: var(--vui-text-secondary);
-  margin-bottom: 3px;
+  /* label 区合计 24px（18 + 6）＝ Vuetify .v-text-field/.v-select 的 padding-top（tokens.css 字段徽标段同值联动）：
+     同排混排时框上下缘与相邻输入框对齐（原 3px 下距令框高出 3px，2026-12-24 用户定稿修正） */
+  margin-bottom: 6px;
 }
 
 /* 定位锚：错误徽标 anchor 档的包含块（须 position:relative） */
@@ -777,6 +789,10 @@ watch(menu, (open) => {
 .fv-timer__box {
   display: flex;
   align-items: center;
+  /* 撑满根宽：根随容器拉伸（栅格格子）时框拉满、左右缘与同列 FvTextInput 对齐；根按内容定宽
+     （横排 flex 条）时无余量、外观不变。只伸展不收缩（flex-shrink 0）——根窄于内容时保持内容宽、
+     溢出行为与拉满前一致（可收缩会把年月日段压到数字重叠，2026-12-24 实测实效分析页窄屏后否决） */
+  flex: 1 0 auto;
   box-sizing: border-box; /* 项目无全局 border-box：36px 必须含 1px 上下边框（对齐字段实测高 36） */
   height: 36px;
   padding: 0; /* 内边距归零；间距改根组件外边距 10px/3px（tokens.css 字段间距规格，2026-10-20 三调） */
@@ -800,6 +816,9 @@ watch(menu, (open) => {
 }
 
 .fv-timer__seg {
+  /* 拉满后段输入等比伸展：行内 width 为基宽、余量按 flex-grow 均分，年月日不挤左、随框自适应
+     （时钟钮随之被推到框右缘，无需 auto 外边距）；同样只伸展不收缩，基宽即下限 */
+  flex: 1 0 auto;
   border: none;
   outline: none;
   background: transparent;

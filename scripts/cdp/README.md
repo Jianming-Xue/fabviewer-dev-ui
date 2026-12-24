@@ -34,6 +34,7 @@ node scripts/cdp/vui-policy-test.mjs  # 单套
 | vui-profile-edit-test.mjs | 用户信息弹窗 → EditUserAttributeDialog 层叠编辑（回显/规则/取消/持久化） | 8 |
 | vui-checkbox-test.mjs | FvCheckbox（主题色选中、悬停 ::before 透明，登录页+权限树） | 5 |
 | vui-perf-report-test.mjs | 模块3 性能报告五页 mock 冒烟（P3 IP 柱图/P4 折线+ALL/P5 RCV Only 重查/P2 Multi 图表/P1 三图+Top500+Hang 弹窗+动态列记忆；**headless 下拉选择受限部分断言自动降级，功能本体以 :5175 IAB 真实浏览器验收为准**） | 18 |
+| vui-alarm-view-dashboard-test.mjs | 模块2 告警展示两页 + 首页 Dashboard mock 冒烟（06 单条/取消回拨/批量解决/锁定开关/More Info/Alarm Log 含超 10 块报错/列表刷新钮（回第 1 页·清多选·未点 Refresh 的输入不生效）、05 查看触发/合并不被空值冲掉/只看未解决两向/Refresh 不动明细/参数解析展开折叠、两页进页面默认值（过去天数 30）、三页全 DOM 无未解析 Fv 组件（未 import 的 Fv 组件会渲染成 inert `<fvxxx>` 元素）、无 Resolve 权限形态、Dashboard 数字块=明细合计/关注环境/Auto Refresh 成对停起（定时器探针 + 真实 20s·30s tick）/框选·回退·重置、跨页联动、配置页 maxDelay 5~300；**开头预检目标必须是 mock 实例，默认 :5175、`VUI_BASE` 可改；环境下拉一步 headless 降级；dev 实例被别的会话热更新会冲掉跑到一半的页面状态，重跑即可**） | 82 |
 | vui-expiry-test.mjs | 新增用户到期策略驱动（+180/-1 清空/切换重算）+ 手动双约束徽标 + 段清空失焦回填 | 17 |
 | vui-rp-dialog-test.mjs | 角色和策略弹窗（下拉红星必填拦截、天数移除、激活/到期只读、仅 Hint 随策略） | 11 |
 | vui-search-align.mjs | 角色/用户/策略三页搜索框与钮底边对齐（Δ≤1px） | 3 |

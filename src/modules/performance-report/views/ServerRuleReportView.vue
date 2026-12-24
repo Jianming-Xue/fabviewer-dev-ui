@@ -22,6 +22,7 @@ import type { MESServerCostDistDto, MESServerRuleCalRateDto, MESServerRulePerDto
 import FvAlertStrip from '@/shared/components/FvAlertStrip.vue'
 import FvCard from '@/shared/components/FvCard.vue'
 import FvIconButton from '@/shared/components/FvIconButton.vue'
+import FvNormalButton from '@/shared/components/FvNormalButton.vue'
 import FvSearchButton from '@/shared/components/FvSearchButton.vue'
 import FvSwitch from '@/shared/components/FvSwitch.vue'
 import FvTable from '@/shared/components/FvTable.vue'

@@ -1,6 +1,8 @@
 import dayjs from 'dayjs'
 import type { EChartsCoreOption } from 'echarts/core'
 
+import { currentLocale } from '@/shared/i18n'
+
 import { cssVar, type EChartsInstance } from '../utils/echarts'
 import { autoInterval, bucketize, tickFormat, type BucketPoint, ZoomState, type ZoomView } from './useTimeBucket'
 
@@ -10,7 +12,9 @@ import { autoInterval, bucketize, tickFormat, type BucketPoint, ZoomState, type 
  * - 粒度按「可见窗」自适应（doc §3.3-2），分桶补 0（§3.2）；
  * - 框选放大 = zrender 层自绘选框（按住拖拽，doc §3.3-1；不用 toolbox——常驻交互、无图标入口）；
  * - 横向滚动 = dataZoom slider（zoomLock 只平移不缩窗，doc §3.3-3「放大后出现横向滚动条」），
- *   仅放大后出现；拖动时可见窗随窗口移动、粒度实时重算；
+ *   auto 档仅放大后出现；拖动时可见窗随窗口移动、粒度实时重算；
+ *   slider:'always' 档（2026-12-24 TXN 负载页用户定稿）常驻且解锁 zoomLock——
+ *   拖两端手柄即调可见窗宽，取代回退/重置钮的缩窗职能；
  * - 逐级回退/一键重置 = ZoomState 栈（doc §3.3-4/5），每图独立实例；
  * - 缩放纯前端零请求（doc §3.3-7）。
  * option 整帧重建经回调交消费方（ChartPanel props.option notMerge 全量替换），
@@ -39,6 +43,11 @@ export interface SeriesChartConfig {
   seriesName?: (key: string) => string
   /** 序列固定配色（缺省：首序列主色，其余取内置扩展盘——多系列折线区分 IP/来源用） */
   palette?: string[]
+  /** 图例水平居中（缺省左对齐铺 grid 宽；2026-12-24 TXN 负载页用户定稿居中） */
+  legendCenter?: boolean
+  /** 滑轨档（2026-12-24 TXN 负载页用户定稿）：'auto'=仅放大后出现且 zoomLock 只平移（doc 03 原口径）；
+   *  'always'=常驻滑轨且解锁 zoomLock——拖两端手柄即调可见窗宽（取代回退/重置钮的缩窗职能） */
+  slider?: 'auto' | 'always'
 }
 
 export interface SeriesChartController {
@@ -130,12 +139,13 @@ export function createSeriesChart(
 
     const option: EChartsCoreOption = {
       animation: false,
-      grid: { left: gridLeft, right: gridRight, top: hasLegend ? 32 : 14, bottom: hasSlider ? 42 : 28 },
+      // 滑轨加高至 20（2026-12-24 用户定稿再调高）：grid 底距同步 42→48，轴标签与滑轨不挤
+      grid: { left: gridLeft, right: gridRight, top: hasLegend ? 32 : 14, bottom: hasSlider ? 48 : 28 },
       legend: hasLegend
         ? {
             top: 4,
-            left: gridLeft,
-            right: gridRight,
+            // 居中档只给 left:'center'（再铺 left/right 区间会被拉成整行左起）
+            ...(cfg.legendCenter ? { left: 'center' } : { left: gridLeft, right: gridRight }),
             icon: 'roundRect',
             itemWidth: 12,
             itemHeight: 8,
@@ -154,7 +164,9 @@ export function createSeriesChart(
           const t0 = ps[0]?.value?.[0]
           if (t0 == null) return ''
           const head = dayjs(t0).format(fmt)
-          const rows = ps.map((p) => `${p.marker ?? ''}${p.seriesName ?? ''}：${p.value?.[1] ?? 0}`)
+          // 名值分隔符随语言（2026-12-24 中英翻译批）：zh 全角冒号 / en 半角冒号+空格
+          const sep = currentLocale() === 'en-US' ? ': ' : '：'
+          const rows = ps.map((p) => `${p.marker ?? ''}${p.seriesName ?? ''}${sep}${p.value?.[1] ?? 0}`)
           return [head, ...rows].join('<br/>')
         },
       },
@@ -182,12 +194,13 @@ export function createSeriesChart(
               type: 'slider',
               xAxisIndex: 0,
               filterMode: 'none',
-              zoomLock: true, // 只平移不缩窗（缩窗=框选，doc §3.3）
+              // auto 档只平移不缩窗（缩窗=框选，doc §3.3）；always 档解锁——手柄拖拽即调窗宽
+              zoomLock: cfg.slider !== 'always',
               brushSelect: false,
               showDetail: false,
               startValue: zoom.view.start,
               endValue: zoom.view.end,
-              height: 14,
+              height: 20, // 轨体高（2026-12-24 用户定稿由 14 调高；含 moveHandle 总高约 27）
               bottom: 4,
               borderColor: line,
               fillerColor: `color-mix(in srgb, ${primary} 12%, transparent)` as unknown as string,
@@ -206,7 +219,7 @@ export function createSeriesChart(
     if (!inst) return
     const viewSpan = zoom.view.end - zoom.view.start
     const range = zoom.renderRange(0.3)
-    const hasSlider = range.end - range.start > viewSpan + 1
+    const hasSlider = cfg.slider === 'always' || range.end - range.start > viewSpan + 1
     lastRange = { ...range }
     cb.onOption(buildOption(viewSpan, range, hasSlider))
     cb.onState({ canZoomOut: zoom.canZoomOut })

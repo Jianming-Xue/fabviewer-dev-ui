@@ -2,7 +2,7 @@ import { zipSync, strToU8 } from 'fflate'
 
 import { registerMock } from '@/shared/api/mock'
 
-import { decodeCursor, encodeCursor, msToWire, pick, seededRand } from './perfMockUtils'
+import { decodeCursor, encodeCursor, msToWire, pick, seededRand, wireToMs } from './perfMockUtils'
 
 import type { TelemetryReplyDto, CostBreakDownDto } from '../types/types'
 import type {
@@ -18,7 +18,8 @@ import type {
  * 2026-12-16 按新契约重写；旧 pageIndex 分页/旧候选六端点退役——候选归 systemMiscMock sys_misc/*）：
  * - 7 rule_info/page：游标逐批（每批 500，条件平铺顶层过滤；确定性种子，刷新不漂移）；
  * - 9 rule_info/detail：游标逐批（每批 500，块首行带 :>>L / :>>T 标志串——模块 1 功能 2 对比区解析演武场）；
- * - 10 rule_info/hang_list：块内 Hang 明细（本期前端不可达，结构备好）；
+ * - 10 rule_info/hang_list：块内 Hang 明细（耗时 >60s 的慢块约两成带 1~3 段，段落在块自身时间窗内；
+ *   Server Hang 列入口 2026-12-24 Hang 落库后启用）；
  * - 8 / 11 下载：fflate 现场打 zip，handler 直回 Blob（不走统一壳，与真实分支 raw fetch 口径一致）。
  * 出参统一壳 { code:'OK', success:true, errMsg:'', data, txId:'' }（txId 回显——Mock 无请求头上下文恒空串）。
  * 种子值与 systemMiscMock 候选对齐（PROD/PIRUN、FAB/TEST/ASSY、Lot/Wafer/Cassette、EAP/MCS/SPC）。
@@ -42,6 +43,7 @@ const LOCK_OBJECTS = ['Lot', 'Wafer', 'Cassette']
 const CALL_SYS = ['EAP', 'MCS', 'SPC']
 const ERR_CODES = ['E1001', 'E2103', 'E3050', 'W0004']
 const USERS = ['MORRISLI', 'TANYU', 'CHENWEI', 'SYSBATCH']
+const HANG_REASONS = ['AMACALL_TIMEOUT', 'DB_LOCK_WAIT', 'EQP_NO_RESPONSE']
 
 const pad = (n: number, w: number): string => String(n).padStart(w, '0')
 const hex = (seed: string): string => seededRand(seed)().toString(16).slice(2, 14).padEnd(12, '0')
@@ -88,7 +90,9 @@ function buildRow(i: number): BlockRow {
     startTime: msToWire(startMs),
     endTime: msToWire(startMs + cost),
     ruleResult: result,
-    tid: `T${pad(Math.floor(rand() * 9_999_999), 7)}${100 + Math.floor(rand() * 899)}`,
+    // TID 真实形态 AMA_<HostIP>_<10 位序列>（后端解析样例 AMA_10.20.34.23_1312612287，26 字；2026-12-24 对齐——
+    // 原 11 字短值是编的，结果表 TID 列「超 20 字缩写 + 复制钮」在 Mock 上根本触发不了）
+    tid: `AMA_${ip}_${100_000_000 + Math.floor(rand() * 899_999_999)}`,
     errorCode: rand() < 0.3 ? multi(() => pick(ERR_CODES, rand)) : [],
     eqpId: multi(() => `CT${pick(['BC', 'GR', 'PR'], rand)}${pad(1 + Math.floor(rand() * 40), 2)}`),
     lotId: multi(() => `P${pad(100_000_000 + Math.floor(rand() * 899_999_999), 9)}`),
@@ -98,7 +102,8 @@ function buildRow(i: number): BlockRow {
     costSummary: summary,
     unaccountedCost: Math.max(0, cost - summary),
     execStatus: rand() < 0.06 ? '进行中' : rand() < 0.05 ? '中断' : rand() < 0.04 ? '超时封口' : '已完成',
-    hangCount: rand() < 0.12 ? 1 + Math.floor(rand() * 3) : 0,
+    // Server Hang（2026-12-24 Hang 落库、列入口启用）：慢块更易挂起——耗时 >60s 的块约两成带 1~3 段，其余不带
+    hangCount: cost > 60_000 && rand() < 0.2 ? 1 + Math.floor(rand() * 3) : 0,
     costBreakDown: breakdown,
   }
 }
@@ -214,24 +219,38 @@ registerMock('GET', '/telemetry-hub/api/v1/rule_info/detail', ({ params }) => {
   return ok<MESRuleLineLogDto>({ rawLogs, cursor: end < total ? encodeCursor(end) : '' })
 })
 
-/* ===== 10 · rule_info/hang_list（本期前端不可达；结构备好） ===== */
+/* ===== 10 · rule_info/hang_list（Server Hang 列弹窗数据源；2026-12-24 Hang 落库、入口启用） ===== */
+
+/** Hang 起止行日志：行首时间即 Hang 起止时刻（与弹窗「开始行 / 结束行」时间列自洽） */
+function hangLine(row: BlockRow, ms: number, text: string): string {
+  const t = msToWire(ms)
+  const ms3 = pad(Math.floor(seededRand(`hangline.${row.blockId}.${ms}`)() * 1000), 3)
+  return `${t.slice(0, 2)}/${t.slice(4, 6)}/${t.slice(2, 4)} ${t.slice(8, 10)}:${t.slice(10, 12)}:${t.slice(12, 14)}.${ms3} ${row.serverId}: [${row.tid}] INFO  ${text}`
+}
 
 registerMock('GET', '/telemetry-hub/api/v1/rule_info/hang_list', ({ params }): TelemetryReplyDto<MESRuleHangInfoDto[]> => {
   const blockId = String(params?.blockId ?? '')
   const row = ROW_BY_BLOCK.get(blockId)
   const n = row?.hangCount ?? 0
   const rand = seededRand(`hang.${blockId}`)
+  // 段落在块自身时间窗内、互不重叠：自块起点 10% 处起，各段间隙合计 ≤ 块耗时 30%、时长合计 ≤ 60%
+  const blockStart = row ? wireToMs(row.startTime) : Date.now() - 3600_000
+  const blockCost = row?.totalCostTime ?? 60_000
+  const budget = n > 0 ? (blockCost * 0.6) / n : 0
+  let cursorMs = blockStart + blockCost * 0.1
   return ok(
     Array.from({ length: n }, (_, k) => {
-      const cost = 800 + Math.floor(rand() * 4400)
-      const startMs = Date.now() - 3600_000 + k * 60_000
+      const cost = Math.max(50, Math.round(budget * (0.4 + rand() * 0.6)))
+      const startMs = Math.round(cursorMs + ((blockCost * 0.3 * rand()) / n))
+      const reason = pick(HANG_REASONS, rand)
+      cursorMs = startMs + cost
       return {
         startTime: msToWire(startMs),
         endTime: msToWire(startMs + cost),
         hangCostMs: cost,
-        startLineLog: row ? detailLine(row, k * 10) : '',
-        endLineLog: row ? detailLine(row, k * 10 + 5) : '',
-        hangReason: 'AMACALL_TIMEOUT',
+        startLineLog: row ? hangLine(row, startMs, 'CALL AMA INTERFACE SEND, WAIT REPLY') : '',
+        endLineLog: row ? hangLine(row, startMs + cost, 'AMA REPLY TIMEOUT, ABORT CALL') : '',
+        hangReason: reason,
         startLineId: `${blockId}-s-${k}`,
         endLineId: `${blockId}-e-${k}`,
       }

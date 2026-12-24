@@ -1,13 +1,28 @@
 <script setup lang="ts" generic="Row">
-import { computed, Fragment, nextTick, onBeforeUnmount, onMounted, reactive, ref, useSlots, watch, type VNode } from 'vue'
+import {
+  computed,
+  defineComponent,
+  Fragment,
+  getCurrentInstance,
+  h,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  toRaw,
+  useSlots,
+  watch,
+  type VNode,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import FvTableHeader, { type FvTableMenuItem } from './FvTableHeader.vue'
+import FvTableSelectCell, { type FvTableSelection } from './FvTableSelectCell.vue'
 import FvSwitch from './FvSwitch.vue'
 import FvNewButton from './FvNewButton.vue'
 import FvRefreshButton from './FvRefreshButton.vue'
 import FvMultiValueCell from './FvMultiValueCell.vue'
-import FvSpinner from './FvSpinner.vue'
 import FvIconButton from './FvIconButton.vue'
 import FvNormalButton from './FvNormalButton.vue'
 import FvMenuList, { type FvMenuListItem } from './FvMenuList.vue'
@@ -29,9 +44,21 @@ import FvMenuList, { type FvMenuListItem } from './FvMenuList.vue'
  *   与 insert 共存同一工具行（刷新左 / New 右）
  * - 空数据：仅显示表头（2026-10-16 改，原恒显 5 空白行；Vuetify no-data 行一并隐藏）
  * - 选择：`selectMode` = 'single'（点击行选中：整行淡主题色底 + 文字随明暗主题联动 +
- *   首格左侧 5px 主题色竖条，操作列底色不变；不显示复选框列）/ 'multiple'（第一列固定复选框）。
- *   选中结果经 v-model:selected 回流
- *   （single 为 Row | null，multiple 为 Row[]）
+ *   首格左侧 5px 主题色竖条，操作列底色不变；不显示复选框列）/ 'multiple'（第一列勾选框、
+ *   表头全选，表头与行同款 FvCheckbox；2026-12-24 用户定稿另有**单行选中高亮**：点击行 =
+ *   选中该行并高亮，配色同单选、全表至多一行——该行未勾选则勾上、已勾选不取消；再点已高亮行
+ *   = 取消选中，已勾选的保持不动）。
+ *   选中结果经 v-model:selected 回流（single 为 Row | null，multiple 为 Row[] = 已勾选行；
+ *   multiple 的单行选中高亮另经 **v-model:active** 回流（Row | null，2026-12-24 加——页面按钮可跟随
+ *   「当前选中行」启用/禁用，如模块 1 Rule Log；不绑则为组件内视觉态））。
+ *   **multiple 模式表格内左下角恒显「已选 N 行」**（2026-12-24 用户定稿：行数提示归表格自管，
+ *   页面不要再各自写一句）——分页表落在分页条左端，不分页 / 触底续拉表单独一条细底栏
+ * - 渲染性能（2026-12-24）：大数据量（5000 行实测）下滚动卡顿根因是「自绘滚动条逐帧写响应式
+ *   状态 → 本组件重渲染 → 动态插槽强制 v-data-table 整体更新 → 全部单元格重 patch」（约 3s/次）。
+ *   现：① 表格子树挂 v-memo，本组件自身重渲染时只有真正影响表格的量变了才更新；
+ *   ② 勾选与行高亮各自是每格/每行独立的响应式作用域（FvTableSelectCell / RowActiveMark），
+ *   选择变化不整表重渲染。**选择相关的读取一律不得回到本组件模板或 rowProps 里**——
+ *   那会让全表重新依赖选中态
  * - 翻页/改每页大小经 v-model:page-index / v-model:page-size 回流，由调用方重新取数
  * - 触底无限滚动（2026-12-15 定稿）：`infinite=true` 分页条整体隐藏（与分页互斥），
  *   表格区滚到底（阈值 48px）自动回写 `page-index +1`——调用方 watch([pageIndex,pageSize]) 取数不变；
@@ -39,8 +66,10 @@ import FvMenuList, { type FvMenuListItem } from './FvMenuList.vue'
  *   单选高亮/多选勾选天然保持，仅新查询/刷新清除）；内容不足一屏自动续拉直至铺满或拉尽；
  *   取数失败（loading 降沿/离底）解锁可再触；`pageContent` 仍必传（拉尽判定唯一源）；
  *   `rowKey` = 行唯一键字段名，infinite 必传：累积按 key 对齐（同页重算/编辑重拉就地刷新），
- *   勾选/高亮身份也走 key（Vuetify itemValue 显式化，修默认 'value' 字段缺失致勾一全勾的存量 bug）；
- *   加载指示 = 滚动区底部浮条（FvSpinner + common.loading），拉尽后静默
+ *   勾选/高亮身份也走 key（Vuetify itemValue 显式化，修默认 'value' 字段缺失致勾一全勾的存量 bug）
+ * - 加载指示（2026-12-24 用户定稿统一）：各选择模式与触底续拉一律是表头上缘的一条线形进度
+ *   （自绘 v-progress-linear，见「加载进度」段；不把 loading 传给 v-data-table——那会让每次
+ *   loading 切换整表重渲染），加载中单元格压暗沿用 Vuetify 口径，拉尽后静默
  */
 interface ColDef {
   title: string
@@ -84,7 +113,8 @@ const props = withDefaults(
     selectMode?: 'single' | 'multiple'
     /** 触底自动加载下一页（2026-12-15 定稿）：与分页条互斥；pageContent 必传（拉尽判定源） */
     infinite?: boolean
-    /** 拉尽尾行开关（2026-12-16）：infinite 且有行且无下一页时，tbody 末尾渲染弱文本「搜索完毕」。
+    /** 拉尽尾行开关（2026-12-16）：infinite 且有行且无下一页时，tbody 末尾渲染浅灰文字条「搜索完毕」
+        （一行文字 24px；横向溢出时文字吸滚动区左缘、底部留 12px 滚动条通道，2026-12-24 用户定稿重做）。
         默认关——性能报告两游标视图已有页面级同款文本（并行会话未提交改动），开启方显式传 true，
         届时页面级文本应摘除保单一事实源 */
     endHint?: boolean
@@ -189,8 +219,17 @@ const columns = computed<ColDef[]>(() => {
 /** 是否存在操作列（操作列固定与自绘横轨让位的判定源） */
 const hasActionsColumn = computed(() => columns.value.some((c) => c.headerType === 'action'))
 
-const tableHeaders = computed(() =>
-  columns.value.map((c) => ({
+/** 多选选择列的列键（2026-12-24）：选择渲染由本组件自管（FvTableSelectCell），
+    不走 Vuetify 的保留列 data-table-select——其行渲染会逐行读 Vuetify 选择模型，勾一下全表重渲染 */
+const SELECT_KEY = '__select'
+/** 选择列格：表头/表体同一组 props，保证两侧列宽与对齐一致（样式见样式段） */
+const SELECT_CELL = { class: 'fv-table__select-cell' }
+
+const tableHeaders = computed(() => [
+  ...(props.selectMode === 'multiple'
+    ? [{ title: '', key: SELECT_KEY, sortable: false, align: 'center' as const, headerProps: SELECT_CELL, cellProps: SELECT_CELL }]
+    : []),
+  ...columns.value.map((c) => ({
     title: c.title,
     key: c.key,
     align: c.align,
@@ -199,7 +238,10 @@ const tableHeaders = computed(() =>
     // 贴右缘（2026-10-18 实测 VDataTableColumn.js 修正）；操作列样式一律瞄准原生 fixed 类（headers[].class 不透传）
     fixed: c.headerType === 'action' ? ('end' as const) : undefined,
   })),
-)
+])
+
+/** 首列键：行高亮标记挂在每行首格（见模板 item 插槽） */
+const firstColKey = computed(() => columns.value[0]?.key)
 
 /** custom 列渲染桥：把 FvTableHeader 的 default 插槽内容画进单元格 */
 const CustomCell = (p: { renderer: (args: { item: unknown }) => VNode[]; item: unknown }) =>
@@ -210,36 +252,163 @@ const selectedRow = computed<Row | null>(() =>
   props.selectMode === 'single' && selected.value && !Array.isArray(selected.value) ? selected.value : null,
 )
 
-const multiSelected = computed<Row[]>({
-  get: () => (props.selectMode === 'multiple' && Array.isArray(selected.value) ? selected.value : []),
-  set: (v) => {
-    selected.value = [...v] as Row[]
-  },
-})
+/** 已勾选行（multiple）= v-model:selected 的数组形态 */
+const multiSelected = computed<Row[]>(() =>
+  props.selectMode === 'multiple' && Array.isArray(selected.value) ? selected.value : [],
+)
 
 /** 行身份：rowKey 给出=按 key 值（消费方 computed 每轮产出引用全新但内容稳定的行，
     引用比对会全链路断裂）；未给=退回对象引用（存量语义）。itemValue 供 VDataTable 作行 key
-    （grouping 等）；勾选值经 return-object=行对象、Set 按引用判定，配合 mergeIncoming 的
-    selected 重映射在 key 更新后保持勾选（修 2026-12-15 实测挖出的存量 bug：v4 选择模型是
-    modelValue=裸 v-model，旧绑定 v-model:selected 指向不存在的 prop，多选从未生效） */
+    （infinite 累积/编辑重拉靠它对齐行 DOM 就地刷新，而非重建） */
 const keyOf = (row: unknown): unknown => (props.rowKey ? (row as Record<string, unknown>)?.[props.rowKey] : row)
 
 /** 行等价判定（key 优先，引用兜底） */
 const sameRow = (a: unknown, b: unknown): boolean =>
   props.rowKey ? keyOf(a) === keyOf(b) && keyOf(a) !== undefined : a === b
 
-/** 勾选身份 = 行身份 */
+/** 勾选身份 = 行身份；无 rowKey 时取原始对象——同一行的 reactive 代理与原对象须判为同一行 */
+const identOf = (row: unknown): unknown => (props.rowKey ? keyOf(row) : toRaw(row))
+
 const itemValue = (row: unknown) => keyOf(row)
 
-/** single：点击行选中/再点取消 */
-function onRowClick(_event: unknown, row: { item: Row }) {
-  if (props.selectMode !== 'single') return
-  selected.value = sameRow(selectedRow.value, row.item) ? null : row.item
+/** 勾选身份索引（响应式 Set，逐键跟踪）：勾选框各自 has(key)——勾选变化只触发受影响的那一个，
+    不随行数线性重算（3000 行实测省去每次约 150ms）。与 v-model:selected 同步：源数组一变
+    （含消费方原地 push/splice）即对账；源 getter 读遍数组，下标/长度/各行 key 均入依赖 */
+const checkedKeys = reactive(new Set<unknown>())
+watch(
+  () => multiSelected.value.map(identOf),
+  (ids) => syncKeys(checkedKeys, ids),
+  { flush: 'sync', immediate: true },
+)
+
+function isRowChecked(row: unknown): boolean {
+  // rowKey 给出但该行无 key：无从对齐，按未勾选（同 sameRow 的 undefined 守卫）
+  if (props.rowKey && keyOf(row) === undefined) return false
+  return checkedKeys.has(identOf(row))
 }
 
-const rowProps = (data: { item: Row }) => ({
-  class: { 'fv-row--selected': selectedRow.value !== null && sameRow(selectedRow.value, data.item) },
+/** 索引集合对账：只增删差异键（逐键触发，不清空重建） */
+function syncKeys(set: Set<unknown>, ids: unknown[]): void {
+  const next = new Set(ids)
+  const stale = [...set].filter((k) => !next.has(k))
+  for (const k of stale) set.delete(k)
+  for (const k of next) if (!set.has(k)) set.add(k)
+}
+
+/** 勾选集合写入：rows 全部置为 checked；原勾选顺序保留、新增行追加；无变化不回流 */
+function setRowsChecked(rows: Row[], checked: boolean): void {
+  const cur = multiSelected.value
+  const prev = new Set(cur.map(identOf))
+  const next = new Set(prev)
+  for (const r of rows) {
+    if (checked) next.add(identOf(r))
+    else next.delete(identOf(r))
+  }
+  if (next.size === prev.size) return
+  const added: Row[] = []
+  const seen = new Set<unknown>()
+  for (const r of rows) {
+    const id = identOf(r)
+    if (checked && !prev.has(id) && !seen.has(id)) {
+      seen.add(id)
+      added.push(r)
+    }
+  }
+  selected.value = [...cur.filter((r) => next.has(identOf(r))), ...added]
+}
+
+function toggleRow(row: unknown): void {
+  setRowsChecked([row as Row], !isRowChecked(row))
+}
+
+/** 表头全选态：表内全部行已勾选（无行 = false）；三态的半选 = 有任意勾选但表内未全选。
+    先比长度再逐行判——勾选数不足时 O(1) 返回，不遍历全表 */
+const allRowsChecked = computed(() => {
+  const rows = display.value
+  return rows.length > 0 && multiSelected.value.length >= rows.length && rows.every(isRowChecked)
 })
+const someRowsChecked = computed(() => multiSelected.value.length > 0)
+
+function toggleAllRows(): void {
+  setRowsChecked(display.value as Row[], !allRowsChecked.value)
+}
+
+/** 选择上下文：表头全选/行勾选框（FvTableSelectCell）经它读选中态并回流 */
+const selection: FvTableSelection = {
+  isSelected: isRowChecked,
+  toggle: toggleRow,
+  toggleAll: toggleAllRows,
+  allSelected: allRowsChecked,
+  someSelected: someRowsChecked,
+}
+
+/** 多选的「选中行」（2026-12-24 用户定稿）：多选下除勾选外另有单行高亮——配色同单选、全表至多一行。
+ *  经 v-model:active 回流（同日加）：页面可跟随「当前选中行」启用/禁用按钮（如模块 1 Rule Log） */
+const multiActive = defineModel<Row | null>('active', { default: null })
+
+/** 当前高亮行：single = 选中行本身；multiple = multiActive */
+const highlighted = computed<Row | null>(() =>
+  props.selectMode === 'single' ? selectedRow.value : multiActive.value,
+)
+
+/** 行高亮索引（响应式 Set，至多一键）：RowActiveMark 各自 has(key)，高亮行变化只触发旧行/新行两个标记 */
+const activeKeys = reactive(new Set<unknown>())
+watch(
+  () => {
+    const h = highlighted.value
+    return h === null ? [] : [identOf(h)]
+  },
+  (ids) => syncKeys(activeKeys, ids),
+  { flush: 'sync', immediate: true },
+)
+
+/** 行高亮标记（无渲染，每行首格挂一个；2026-12-24）：高亮类直接落 <tr> 的 classList。
+    不走 rowProps——它在 VDataTableRows 的渲染里被逐行调用，一旦读响应式选中态，每次选中/取消
+    都重渲染全部行（5000 行实测约 3s）。标记只依赖 activeKeys.has(本行 key)：高亮行变化只动
+    「旧行/新行」两个 <tr>；行重建时新标记挂载即按当前态补类，故类与高亮态恒一致 */
+const RowActiveMark = defineComponent({
+  props: { row: { type: null, required: true } },
+  setup(props) {
+    const inst = getCurrentInstance()
+    let tr: HTMLElement | null = null
+    const on = computed(() => activeKeys.has(identOf(props.row)))
+    const apply = (v: boolean) => tr?.classList.toggle('fv-row--selected', v)
+    onMounted(() => {
+      // 渲染为 null → 子树锚点是注释节点，其所在单元格即行
+      tr = (inst?.subTree.el as Node | null)?.parentElement?.closest('tr') ?? null
+      apply(on.value)
+    })
+    watch(on, apply)
+    // 标记卸载即摘类（首列变更时旧标记卸、新标记挂载后按当前态重补）
+    onBeforeUnmount(() => apply(false))
+    return () => null
+  },
+})
+
+/** 已选行数（2026-12-24 用户定稿）：多选模式表格内左下角恒显「已选 N 行」——行数提示归表格自管，
+    页面不再各自在底栏写一句。独立响应式作用域（同勾选框/行高亮的口径）：选中变化只重渲染这一句，
+    选择态不进本组件模板，外壳与表格子树都不动 */
+const SelectedCount = defineComponent({
+  name: 'FvTableSelectedCount',
+  setup() {
+    const { t } = useI18n()
+    return () =>
+      h('span', { class: 'text-body-2 text-medium-emphasis' }, t('common.selectedCount', { n: multiSelected.value.length }))
+  },
+})
+
+/** 行点击：single = 选中/再点取消；multiple（2026-12-24 用户定稿）= 行选中高亮——
+    未勾选则勾上、已勾选不取消；再点已高亮行 = 取消选中，已勾选的保持不动 */
+function onRowClick(_event: unknown, row: { item: Row }) {
+  if (props.selectMode === 'multiple') {
+    const r = row.item
+    const active = multiActive.value !== null && sameRow(multiActive.value, r)
+    multiActive.value = active ? null : r
+    if (!active) setRowsChecked([r], true)
+    return
+  }
+  selected.value = sameRow(selectedRow.value, row.item) ? null : row.item
+}
 
 /** 单元格禁用解析：headerDisabled 传布尔=整列、传谓词=逐行 */
 function cellDisabled(col: ColDef, item: unknown): boolean {
@@ -341,9 +510,10 @@ watch(
     loadedPages.value = pageIndex.value
     fetching.value = false
     display.value = [...d]
-    // 单选模式：数据不论因何刷新（分页/再查询/落库重拉……）都清除选中（用户定稿 2026-10-16）；
-    // 多选模式保留勾选（跨页批量操作语义）
+    // 行高亮：数据不论因何刷新（分页/再查询/落库重拉……）都清除（用户定稿 2026-10-16）——
+    // single 即清除选中；multiple 清除单行选中高亮，已勾选的保留（跨页批量操作语义）
     if (props.selectMode === 'single' && selected.value !== null) selected.value = null
+    multiActive.value = null
   },
   { immediate: true },
 )
@@ -413,7 +583,7 @@ function onWrapperScroll() {
    操作列下方穿过、观感"切进"操作列；改为自绘一条：溢出时常驻，**右端按操作列宽度让位**
    （滚动条永不出现在操作列下），拇指拖拽与 wrapper.scrollLeft 双向同步，轨点击跳位。
    原生横轨收槽（::-webkit-scrollbar height:0）；竖轨亦自绘常驻，闲置淡出机制见纵轨节 */
-const xBar = reactive({ visible: false, inset: 0, thumbW: 0, left: 0 })
+const xBar = reactive({ visible: false, inset: 0, lead: 0, thumbW: 0, left: 0, viewW: 0 })
 const xbarTrack = ref<HTMLElement>()
 let xResizeObs: ResizeObserver | undefined
 
@@ -433,12 +603,16 @@ function syncXBar() {
   const max = w.scrollWidth - w.clientWidth
   xBar.visible = max > 1
   if (!xBar.visible) return
-  // 固定列实测宽：优先 Vuetify fixed-end 类；类未生效时按"有操作列则末列即固定列"兜底
-  const sticky = (w.querySelector('th.v-data-table-column--fixed-end') ??
-    (hasActionsColumn.value ? w.querySelector('thead > tr > th:last-child') : null)) as HTMLElement | null
+  // 固定列实测宽：声明了操作列（fv-table--has-actions）则末列即固定列（2026-10-18 实测 v4 fixed:'end'
+  // 的类落在该列上，二者同一元素）；无操作列不查。**不得改回「全子树按类名找」**——类不存在时
+  // querySelector 扫完整表（5000 行实测 3.6ms/次，逐滚动事件即逐帧卡顿源，2026-12-24）
+  const sticky = (hasActionsColumn.value ? w.querySelector('thead > tr > th:last-child') : null) as HTMLElement | null
   xBar.inset = sticky?.offsetWidth ?? 0
+  // 左固定选择列实测宽（2026-12-24）：多选时首列即选择列，横轨左端同样让位——滚动条不出现在固定列下
+  const lead = (props.selectMode === 'multiple' ? w.querySelector('thead > tr > th:first-child') : null) as HTMLElement | null
+  xBar.lead = lead?.offsetWidth ?? 0
   // v-show 首帧轨未展开（clientWidth=0）→ 用 wrapper 可用宽兜底
-  const trackW = xbarTrack.value?.clientWidth || Math.max(w.clientWidth - xBar.inset, 24)
+  const trackW = xbarTrack.value?.clientWidth || Math.max(w.clientWidth - xBar.inset - xBar.lead, 24)
   xBar.thumbW = Math.max(28, Math.round(trackW * Math.min(1, w.clientWidth / w.scrollWidth)))
   xBar.left = Math.round((w.scrollLeft / max) * Math.max(trackW - xBar.thumbW, 0))
 }
@@ -550,6 +724,8 @@ function syncWrapperRef() {
       xResizeObs = xResizeObs ?? new ResizeObserver(() => {
         // 容器尺寸变化（窗口缩放/布局过渡落定）→ 重算双浮轨几何；infinite 补铺满复查——
         // 首帧 nextTick 可能落在布局过渡中（ch 暂小=假溢出），RO 在落定后兜底重判
+        // 可视宽度同时记下（拉尽尾行文字条的宽度，见 .fv-table__end-hint-text）
+        xBar.viewW = w.clientWidth
         syncXBar()
         syncYBar()
         checkInfiniteFill()
@@ -569,6 +745,13 @@ const END_HINT_SLOT = 'body.append'
 
 /** 还有下一页：pageContent 缺失即无从判定（不触发，守卫报错见 data watch） */
 const infiniteHasMore = computed(() => !!props.pageContent && pageIndex.value < totalPage.value)
+
+/* ===== v-memo 依赖（2026-12-24）：表头 / 列 / 数据 / 选择模式 + 下面的 endHintShown = 影响 v-data-table 渲染的
+   全部输入。本组件其余状态（自绘滚动条逐帧几何、fetching、勾选回流、loading……）变了只重渲染外壳，
+   表格子树整体跳过。模板里给 v-data-table 新增任何依赖本组件状态的绑定，必须同步加进 memo 数组，
+   否则该绑定不会更新 ===== */
+/** 拉尽尾行是否渲染 */
+const endHintShown = computed(() => props.infinite && props.endHint && display.value.length > 0 && !infiniteHasMore.value)
 
 function triggerLoadMore() {
   if (!props.infinite || props.loading || fetching.value || !infiniteHasMore.value) return
@@ -631,7 +814,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="fv-table" :class="{ 'fv-table--has-actions': hasActionsColumn, 'fv-table--x-overflow': xBar.visible }">
+  <div
+    ref="rootRef"
+    class="fv-table"
+    :class="{ 'fv-table--has-actions': hasActionsColumn, 'fv-table--x-overflow': xBar.visible, 'fv-table--loading': loading }"
+    :style="{ '--fv-table-view-w': xBar.viewW ? xBar.viewW + 'px' : undefined }"
+  >
     <!-- 工具行：刷新钮左上角（refresh=true）/ FvNewButton 右上角（insert 回调存在） -->
     <div v-if="refresh || insert" class="fv-table__toolbar">
       <FvRefreshButton v-if="refresh" :loading="loading" @click="emit('refresh')" />
@@ -641,25 +829,35 @@ onBeforeUnmount(() => {
     <!-- 浮动滚动轨层（2026-10-21）：横/纵自绘条以绝对定位悬浮于滚动区之上，
          不再侵占布局（旧横轨占 10px+8 边距在流内、原生竖轨滚动中开 8px 挤列宽一并废除） -->
     <div class="fv-table__scroll">
+    <!-- v-memo（2026-12-24）：依赖见脚本 memo 段——外壳状态（滚动条几何等）变化不更新表格子树 -->
     <v-data-table
+      v-memo="[tableHeaders, columns, display, selectMode, endHintShown]"
       :headers="tableHeaders"
       :items="display"
-      :loading="loading && !infinite"
       :items-per-page="-1"
       hide-default-footer
       density="comfortable"
       class="vui-table--comfortable fv-table__vp"
       no-data-text=""
-      :show-select="selectMode === 'multiple'"
       sort-asc-icon="fas fa-chevron-up"
       sort-desc-icon="fas fa-chevron-down"
       :return-object="true"
-      :row-props="rowProps"
       :item-value="itemValue"
       @click:row="onRowClick"
-      v-model="multiSelected"
     >
+      <!-- 多选选择列（2026-12-24）：表头全选 / 行勾选同一 FvTableSelectCell——同款外观；
+           选中态在其内部各自读取，勾选变化不经本表重渲染 -->
+      <template v-if="selectMode === 'multiple'" #[`header.${SELECT_KEY}`]>
+        <FvTableSelectCell :selection="selection" />
+      </template>
+      <template v-if="selectMode === 'multiple'" #[`item.${SELECT_KEY}`]="{ item }">
+        <FvTableSelectCell :selection="selection" :row="item" />
+      </template>
+
       <template v-for="col in columns" :key="col.key" #[`item.${col.key}`]="{ item }">
+        <!-- 行高亮标记：每行首格一个（类直接落 tr，见 RowActiveMark） -->
+        <RowActiveMark v-if="col.key === firstColKey" :row="item" />
+
         <span v-if="col.headerType === 'text'" :class="col.headerClass">{{ (item as Record<string, unknown>)[col.key] }}</span>
 
         <FvSwitch
@@ -749,23 +947,23 @@ onBeforeUnmount(() => {
       <!-- 拉尽尾行（2026-12-16）：infinite+endHint 且有行且无下一页时，tbody 末尾弱文本「搜索完毕」
            （doc 模块1 §3.1：cursor 取完后最底部显示；单批即尽同样生效）。
            走 VDataTable body.append 槽=随内容自然滚动；默认关（性能报告已有页面级文本，零干扰） -->
-      <template v-if="infinite && endHint && display.length > 0 && !infiniteHasMore" #[END_HINT_SLOT]>
+      <template v-if="endHintShown" #[END_HINT_SLOT]>
         <tr class="fv-table__end-hint">
-          <td :colspan="tableHeaders.length + (selectMode === 'multiple' ? 1 : 0)">
-            {{ t('common.searchDone') }}
+          <td :colspan="tableHeaders.length">
+            <span class="fv-table__end-hint-text">{{ t('common.searchDone') }}</span>
           </td>
         </tr>
       </template>
     </v-data-table>
 
-    <!-- 自绘横轨：悬浮贴滚动区底缘（left 8 / bottom 2），右端按操作列宽让位——
-         行至操作列左缘即止（用户定稿：横向到操作列就结束） -->
+    <!-- 自绘横轨：悬浮贴滚动区底缘（left 8 / bottom 2），右端按操作列宽让位、左端按左固定选择列宽让位
+         （2026-12-24）——两端都止于固定列边缘，滚动条不出现在固定列下（用户定稿：横向到操作列就结束） -->
     <div
       v-show="xBar.visible"
       ref="xbarTrack"
       class="fv-table__xbar"
       :class="{ 'fv-table__xbar--wide': xBarWide }"
-      :style="{ right: 8 + xBar.inset + 'px' }"
+      :style="{ left: 8 + xBar.lead + 'px', right: 8 + xBar.inset + 'px' }"
       @pointerdown="onXTrackDown"
     >
       <div
@@ -792,75 +990,76 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- 无限滚动底部浮条（2026-12-15）：绝对定位悬浮于末行之上不占流（防 wrapper 高度增减抖动）、
-         不可命中；仅加载在飞时现身，拉尽静默（lean UI 定稿） -->
-    <div v-if="infinite && loading" class="fv-table__more">
-      <FvSpinner :size="20" :width="2" />
-      <span>{{ t('common.loading') }}</span>
-    </div>
+    <!-- 加载进度（2026-12-24 用户定稿统一）：各选择模式、触底续拉一律是表头上缘的一条线形进度。
+         自绘而不走 v-data-table 的 loading——后者每次 loading 切换都重渲染全部行 -->
+    <v-progress-linear v-if="loading" indeterminate class="fv-table__progress" />
     </div>
 
-    <!-- 分页条：左=总数，右=大小选项 + 首页/上一页/页码/下一页/末页（紧凑单行）；
-         infinite 模式整体隐藏（与触底加载互斥，2026-12-15） -->
-    <template v-if="paged && !infinite">
+    <!-- 底栏（2026-12-24 起多选模式恒有）：左侧「已选 N 行」仅多选模式（用户定稿：行数提示归表格）；
+         右侧=总数 + 大小选项 + 首页/上一页/页码/下一页/末页（紧凑单行，仅分页模式——infinite 与分页互斥，
+         2026-12-15）。分页表落进既有分页条左端不增高；不分页/触底续拉的多选表只剩左侧一句，底栏收细 -->
+    <template v-if="selectMode === 'multiple' || (paged && !infinite)">
       <v-divider />
       <div class="fv-table__footer">
+        <SelectedCount v-if="selectMode === 'multiple'" />
         <v-spacer />
-        <span class="text-body-2 text-medium-emphasis fv-table__total">{{ t('common.total', { n: totalCount }) }}</span>
-        <v-select
-          :model-value="pageSize"
-          :items="sizeOptions"
-          density="compact"
-          hide-details
-          class="fv-table__size"
-          @update:model-value="(v: number) => onPageSize(v)"
-        />
-        <FvIconButton
-          icon="fas fa-angles-left"
-          :icon-size="14"
-          size="x-small"
-          :disabled="pageIndex <= 1"
-          :label="t('common.firstPage')"
-          @click="go(1)"
-        />
-        <FvIconButton
-          icon="fas fa-chevron-left"
-          :icon-size="14"
-          size="x-small"
-          :disabled="pageIndex <= 1"
-          :label="t('common.prevPage')"
-          @click="go(pageIndex - 1)"
-        />
-        <div class="fv-table__pages">
-          <!-- 页码钮非图标钮：当前页 flat+primary、余页 text 无色（吃全局透明底+主色边框档），动态 prop 原样透传 -->
-          <FvNormalButton
-            v-for="p in pages"
-            :key="p"
-            :variant="p === pageIndex ? 'flat' : 'text'"
-            :color="p === pageIndex ? 'primary' : undefined"
+        <template v-if="paged && !infinite">
+          <span class="text-body-2 text-medium-emphasis fv-table__total">{{ t('common.total', { n: totalCount }) }}</span>
+          <v-select
+            :model-value="pageSize"
+            :items="sizeOptions"
+            density="compact"
+            hide-details
+            class="fv-table__size"
+            @update:model-value="(v: number) => onPageSize(v)"
+          />
+          <FvIconButton
+            icon="fas fa-angles-left"
+            :icon-size="14"
             size="x-small"
-            class="fv-table__page"
-            @click="go(p)"
-          >
-            {{ p }}
-          </FvNormalButton>
-        </div>
-        <FvIconButton
-          icon="fas fa-chevron-right"
-          :icon-size="14"
-          size="x-small"
-          :disabled="pageIndex >= totalPage"
-          :label="t('common.nextPage')"
-          @click="go(pageIndex + 1)"
-        />
-        <FvIconButton
-          icon="fas fa-angles-right"
-          :icon-size="14"
-          size="x-small"
-          :disabled="pageIndex >= totalPage"
-          :label="t('common.lastPage')"
-          @click="go(totalPage)"
-        />
+            :disabled="pageIndex <= 1"
+            :label="t('common.firstPage')"
+            @click="go(1)"
+          />
+          <FvIconButton
+            icon="fas fa-chevron-left"
+            :icon-size="14"
+            size="x-small"
+            :disabled="pageIndex <= 1"
+            :label="t('common.prevPage')"
+            @click="go(pageIndex - 1)"
+          />
+          <div class="fv-table__pages">
+            <!-- 页码钮非图标钮：当前页 flat+primary、余页 text 无色（吃全局透明底+主色边框档），动态 prop 原样透传 -->
+            <FvNormalButton
+              v-for="p in pages"
+              :key="p"
+              :variant="p === pageIndex ? 'flat' : 'text'"
+              :color="p === pageIndex ? 'primary' : undefined"
+              size="x-small"
+              class="fv-table__page"
+              @click="go(p)"
+            >
+              {{ p }}
+            </FvNormalButton>
+          </div>
+          <FvIconButton
+            icon="fas fa-chevron-right"
+            :icon-size="14"
+            size="x-small"
+            :disabled="pageIndex >= totalPage"
+            :label="t('common.nextPage')"
+            @click="go(pageIndex + 1)"
+          />
+          <FvIconButton
+            icon="fas fa-angles-right"
+            :icon-size="14"
+            size="x-small"
+            :disabled="pageIndex >= totalPage"
+            :label="t('common.lastPage')"
+            @click="go(totalPage)"
+          />
+        </template>
       </div>
     </template>
   </div>
@@ -930,12 +1129,60 @@ onBeforeUnmount(() => {
 }
 
 /* 排序箭头：chevron 上/下，12px 小图标（用户调优 2026-10-15）；
-   布局改为 文字左侧 · 箭头吸附单元格右侧（覆盖 Vuetify 图标紧贴文字的默认） */
+   布局改为 文字左侧 · 箭头吸附单元格右侧（覆盖 Vuetify 图标紧贴文字的默认）。
+   2026-12-24 收窄到表头内容区：原「th 内图标一律 12px」把选择列的表头全选框一并压成 12px 小横杠
+   （行勾选框 21px，两处不一致）；选择列走自定义槽、不在 __content 内，图标保持 FvCheckbox 自身尺寸 */
 .fv-table :deep(thead .v-data-table__th__sort-icon .v-icon),
-.fv-table :deep(thead th .v-icon) {
+.fv-table :deep(thead th .v-data-table-header__content .v-icon) {
   font-size: 12px !important;
   width: 12px;
   height: 12px;
+}
+
+/* 多选选择列（2026-12-24）：表头/表体同一类——收窄左右内边距，勾选框（inline-flex）居中；
+   列宽 = 16px 控件（FvCheckbox small）+ 两侧 8px。点击热区仍是控件默认 28×28，溢出盒体、落在内边距内 */
+.fv-table :deep(.fv-table__select-cell) {
+  padding-inline: 8px;
+  text-align: center;
+}
+
+/* 选择列左固定（2026-12-24 用户定稿：横向滚动时勾选框列不动）：口径同右固定的操作列——sticky 贴表格
+   左缘，内容从其下方滚过。选择列格自带 .fv-table__select-cell 类（headerProps/cellProps），无需 :not 链。
+   - 表体格 z-index 1；表头选择格同时吸顶 + 贴左（左上角交叉单元），z-index 2 压过表体固定格——
+     否则纵向滚动时后绘制的表体格会盖到表头上
+   - 底色：无横向溢出恒透明（随行底 / 选中带连片）；出现下方穿越（根挂 fv-table--x-overflow）时
+     染不透明遮挡底 + 右缘分界（1px 分隔线 + 柔和外投影，方向与操作列相反）；表头选择格底色不变
+     （已是吸顶用的不透明表头灰）
+   - 选中行：遮挡底换成选中配方的不透明版（行 tint 是半透明的，固定格须自带底才盖得住滚过的内容），
+     首格 5px 竖条一并写出（box-shadow 是整条属性，会被分界线规则整体覆盖） */
+.fv-table :deep(tbody > tr > td.fv-table__select-cell) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.fv-table :deep(thead > tr > th.fv-table__select-cell) {
+  left: 0;
+  z-index: 2;
+}
+
+.fv-table--x-overflow :deep(tbody > tr > td.fv-table__select-cell),
+.fv-table--x-overflow :deep(thead > tr > th.fv-table__select-cell) {
+  box-shadow:
+    1px 0 0 0 color-mix(in srgb, var(--vui-text) 14%, transparent),
+    8px 0 10px -6px color-mix(in srgb, var(--vui-text) 20%, transparent);
+}
+
+.fv-table--x-overflow :deep(tbody > tr > td.fv-table__select-cell) {
+  background: color-mix(in srgb, var(--vui-text) 3%, var(--vui-bg-container));
+}
+
+.fv-table--x-overflow :deep(tbody > tr.fv-row--selected > td.fv-table__select-cell) {
+  background: color-mix(in srgb, var(--vui-primary) 10%, var(--vui-bg-container));
+  box-shadow:
+    inset 5px 0 0 var(--vui-primary),
+    1px 0 0 0 color-mix(in srgb, var(--vui-text) 14%, transparent),
+    8px 0 10px -6px color-mix(in srgb, var(--vui-text) 20%, transparent);
 }
 
 /* 操作列（固定末列，2026-10-16 重做）：
@@ -981,12 +1228,35 @@ onBeforeUnmount(() => {
 }
 
 /* 拉尽尾行（2026-12-16）：居中弱文本、无边框（末数据行的常驻底边框仍是表尾基准线，
-   提示行浮于其下留白区）；不参与操作列贴右/遮挡底三链（选择器已 :not 排除） */
+   提示行浮于其下）；不参与操作列贴右/遮挡底三链（选择器已 :not 排除）。
+   2026-12-24 用户定稿重做（不要占到一个数据行的高度）：
+   - td 只做载体：Vuetify 给表内 td 统一定了 height: 行高 44px，只收 padding 压不下去，须显式 height:auto
+   - 文字条 = 内层 span，浅灰底（fill-alter 令牌，双主题自适应），一行文字 24px（12px 字 / 18px 行高）
+   - 文字条 sticky 贴滚动区左缘、宽度 = 滚动区可视宽（--fv-table-view-w，RO 量得）：td 跨满整张表，
+     表比视口宽时直接 center 会把文字居中到表格中部、横滚条在左端时文字在屏幕外
+   - 横向溢出时 td 底部留 12px 滚动条通道（悬浮横轨：距底 2 + 轨高 10）——通道在文字条之下，
+     拇指不再压字；无横向溢出不留 */
 .fv-table :deep(.fv-table__end-hint > td) {
+  height: auto;
+  padding: 0;
   text-align: center;
-  padding: 10px 16px 14px;
   font-size: 12px;
+  line-height: 18px;
   color: var(--vui-text-secondary);
+}
+
+.fv-table--x-overflow :deep(.fv-table__end-hint > td) {
+  padding-bottom: 12px;
+}
+
+.fv-table__end-hint-text {
+  position: sticky;
+  left: 0;
+  display: block;
+  box-sizing: border-box;
+  width: var(--fv-table-view-w, 100%);
+  padding: 3px 16px;
+  background: var(--vui-fill-alter);
 }
 
 /* 右上角交叉单元（表头吸顶 × 操作列贴右）：压过表头(2)与普通固定列(1) */
@@ -1144,25 +1414,25 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--vui-text) 45%, transparent);
 }
 
-/* 无限滚动底部浮条（2026-12-15）：悬浮贴滚动区底缘居中的小胶囊——容器底半透染一行轻衬底
-   保证末行文字上仍可读；z 4 压在行上、低于双浮轨（5）；pointer-events:none 不拦交互 */
-.fv-table__more {
+/* 加载进度条（2026-12-24 用户定稿统一）：各选择模式、触底续拉一律是表头上缘的一条线形进度
+   （Vuetify v-progress-linear 不定态，与 v-data-table 自带的表头进度同款组件同款默认值）。
+   绝对定位贴滚动区上缘（= 吸顶表头顶边）、随表头恒可见；z 4 压表头(1)/操作列表头(3)、
+   低于双浮轨（5）；不可命中 */
+.fv-table__progress {
   position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--vui-border);
-  background: color-mix(in srgb, var(--vui-bg-container) 90%, transparent);
-  color: var(--vui-text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
   pointer-events: none;
+}
+
+/* 加载中的压暗（沿用 Vuetify v-data-table--loading 的口径；loading 不再传给 v-data-table 故自管）：
+   表头与表体的非固定列单元格整体半透明，固定列（右操作列 / 左选择列，2026-12-24）保持——
+   固定格半透明会露出其下方滚过的内容；原底部悬浮胶囊已废 */
+.fv-table--loading :deep(.v-table__wrapper > table > thead > tr > th:not(.v-data-table-column--fixed):not(.fv-table__select-cell)),
+.fv-table--loading :deep(.v-table__wrapper > table > tbody > tr > td:not(.v-data-table-column--fixed-end):not(.fv-table__select-cell)) {
+  opacity: var(--v-disabled-opacity);
 }
 
 .fv-table :deep(thead th) {
@@ -1173,11 +1443,12 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--vui-text) 14%, var(--vui-bg-container));
 }
 
-/* 单选选中行（2026-10-20 改版，同日与侧栏菜单统一）：整行淡主题色底——与菜单选中同配方
+/* 选中行（2026-10-20 改版，同日与侧栏菜单统一）：整行淡主题色底——与菜单选中同配方
    primary 10% 透明叠于容器底（明暗双主题自适应）；文字回归常规主题令牌色（随深浅联动，
    不再强制主题绿）；首格保留 5px 主题色竖条；悬停不变底色（见 main.css 全局段）；
    操作列随行态染色/遮挡依横滚重叠而定（2026-10-21 定稿，见操作列节）：无重叠随选中色，
-   有重叠染不透明遮挡底（选中色天然被盖） */
+   有重叠染不透明遮挡底（选中色天然被盖）。
+   类由 RowActiveMark 直接落 <tr>（single 选中行 / multiple 单行选中高亮，同一配色） */
 .fv-table :deep(tr.fv-row--selected) {
   background: color-mix(in srgb, var(--vui-primary) 10%, transparent);
 }
@@ -1186,11 +1457,16 @@ onBeforeUnmount(() => {
   box-shadow: inset 5px 0 0 var(--vui-primary);
 }
 
-/* 分页条：紧凑单行（高度 ~40px） */
+/* 底栏：紧凑单行，总高 44px（分页 select 36 + 上下内边距 4）。
+   min-height（2026-12-24 用户定稿）：多选不分页表的底栏只有「已选 N 行」一句，内容撑不到这个高度——
+   保底到与分页条同高，避免和单选表的分页条高矮不一。box-sizing 须 border-box：content-box 下
+   min-height 只管内容盒，44 + 内边距 8 会把分页条一并撑到 52px（实测踩过） */
 .fv-table__footer {
   display: flex;
   align-items: center;
   gap: 4px;
+  box-sizing: border-box;
+  min-height: 44px;
   padding: 4px 8px;
 }
 

@@ -36,7 +36,6 @@ const errText = ref('')
 const searched = ref(false)
 /** 查询结果缓存（series 转置后的稀疏序列） */
 const chart = shallowRef<{ series: { key: string; points: BucketPoint[] }[]; full: { start: number; end: number } }>()
-const canZoomOut = ref(false)
 const option = shallowRef<unknown>()
 let ctrl: SeriesChartController | undefined
 
@@ -52,6 +51,10 @@ onMounted(() => {
 })
 
 const canSearch = computed(() => timeIssues.value.length === 0 && !!env.value)
+
+/** 条件红提示实时挂各自控件（2026-12-24 用户两轮回改定稿：查询钮校验不通过即禁用 +
+ *  红提示说明原因）——时间项=实时跨度校验，环境项=未选必填 */
+const envIssues = computed(() => (!env.value ? [t('perfReport.common.environmentRequired')] : []))
 
 async function search(): Promise<void> {
   if (!canSearch.value || loading.value) return
@@ -86,7 +89,6 @@ async function search(): Promise<void> {
     option.value = undefined
     ctrl?.unbind()
     ctrl = undefined
-    canZoomOut.value = false
     searchEpoch.value++
   } catch (e) {
     errText.value = (e as Error)?.message || t('perfReport.txnLoading.loadFailed')
@@ -107,14 +109,18 @@ function onPanelReady(api: { getInstance: () => EChartsInstance | undefined; get
   const host = api.getHost()
   if (!c || !inst || !host) return
   ctrl?.unbind()
-  ctrl = createSeriesChart(c.series, c.full, {
-    onOption: (o) => {
-      option.value = o
+  ctrl = createSeriesChart(
+    c.series,
+    c.full,
+    {
+      onOption: (o) => {
+        option.value = o
+      },
+      // 不挂回退/重置钮：onState 无消费方（缩窗职能归常驻滑轨，2026-12-24 用户定稿）
+      onState: () => {},
     },
-    onState: (s) => {
-      canZoomOut.value = s.canZoomOut
-    },
-  }, { type: 'line' })
+    { type: 'line', legendCenter: true, slider: 'always' },
+  )
   ctrl.bind(inst, host)
 }
 </script>
@@ -140,7 +146,14 @@ function onPanelReady(api: { getInstance: () => EChartsInstance | undefined; get
           :label="t('perfReport.common.endTime')"
           :error-messages="issueMsg('end')"
         />
-        <FvTextSelect v-model="env" :items="envItems" :label="t('perfReport.common.environment')" required />
+        <FvTextSelect
+          v-model="env"
+          :items="envItems"
+          :label="t('perfReport.common.environment')"
+          :error-messages="envIssues"
+          required
+        />
+        <!-- 校验不通过即禁用（2026-12-24 用户回改定稿）；原因由各自控件的红提示说明 -->
         <FvSearchButton :disabled="!canSearch || loading" :loading="loading" />
       </v-form>
     </FvCard>
@@ -152,18 +165,16 @@ function onPanelReady(api: { getInstance: () => EChartsInstance | undefined; get
     <!-- 图区：单环境一张折线图（doc §3.1） -->
     <div class="ptl-charts">
       <FvCard v-if="chart" :key="chartKey" border class="ptl-chart-card">
+        <!-- 2026-12-24 用户定稿：图铺满剩余高（fill）、不挂回退/重置钮（缩窗职能归常驻滑轨） -->
         <ChartPanel
           :title="chartTitle"
           file-name="txn-loading"
-          zoomable
-          :can-zoom-out="canZoomOut"
+          fill
           :option="option"
           :loading="loading"
           @ready="onPanelReady"
           @resize="ctrl?.render()"
           @theme-change="ctrl?.render()"
-          @zoom-out="ctrl?.zoomOut()"
-          @reset-zoom="ctrl?.resetZoom()"
         />
       </FvCard>
       <FvCard v-else-if="searched && !loading" border class="ptl-empty">
@@ -190,6 +201,18 @@ function onPanelReady(api: { getInstance: () => EChartsInstance | undefined; get
   gap: 12px 16px;
   padding: 12px;
 }
+/* 三条件等宽 + 底缘与查询钮平齐（2026-12-24 用户定稿）：
+   ① 等宽——FvTextSelect 根（Vuetify .v-input 自带 flex:1 1 auto）默认吃光整行余宽（实测 465px），
+      两个 FvTimer 按内容定宽（实测 189px）；统一改为同 basis 等分伸展，任意窗宽下三者恒等宽。
+      basis 220px ≥ 定时器内容宽 189px：窄屏触发 flex-wrap 整只换行、不压缩段输入（FvTimer 盒只伸不缩）。
+   ② 平齐——tokens.css 字段规格给 .fv-timer/.fv-text-select 挂了 7px 下外距，而按钮没有；
+      align-items:flex-end 对齐的是外边距盒 → 控件可见底缘恒比按钮高 7px（实测 127 vs 134）。
+      此处清零下外距（上/左右 3px 保留），可见底缘即与查询钮同线。 */
+.ptl-search__form > .fv-timer,
+.ptl-search__form > .fv-text-select {
+  flex: 1 1 220px;
+  margin-bottom: 0;
+}
 .ptl-error {
   flex: 0 0 auto;
 }
@@ -202,8 +225,13 @@ function onPanelReady(api: { getInstance: () => EChartsInstance | undefined; get
   flex-direction: column;
   gap: 3px;
 }
+/* 图卡铺满剩余高（2026-12-24 用户定稿）：卡吃 .ptl-charts 全部余量、内部 flex 列把高度
+   递给 ChartPanel fill 档；min-height 保底——窗口过矮时图仍可用、超出由 .ptl-charts 滚动 */
 .ptl-chart-card {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
 }
 .ptl-empty {
   display: grid;

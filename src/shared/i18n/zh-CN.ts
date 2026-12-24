@@ -32,6 +32,7 @@ export default {
     nextPage: '下一页',
     lastPage: '最后一页',
     total: '共 {n} 条',
+    selectedCount: '已选 {n} 行',
     perPage: '{n} 条/页',
     seconds: 's',
     operation: '操作',
@@ -51,6 +52,8 @@ export default {
     httpError: '请求失败（HTTP {code}）',
     httpUnauthorized: '未授权：Token 缺失或已失效，请重新登录',
     requestTimeout: '请求超时，请稍后重试',
+    // FvMESRequestMessageParser：块首行结构不完整、整条不解析时的态文案
+    messageParseFailed: '内容无法解析',
   },
   dialog: {
     success: '成功',
@@ -60,7 +63,8 @@ export default {
     confirm: '确认',
   },
   time: {
-    mustLaterThan: '（须晚于开始时间）',
+    // 结束时间的提示词：规则是「开始 ≤ 结束、同分钟合法」（validateTimeRange），须晚于 → 不能早于（2026-12-24 翻译走查修正）
+    mustLaterThan: '（不能早于开始时间）',
     formatHint: 'YYYY-MM-DD HH:mm',
   },
   timer: {
@@ -91,10 +95,11 @@ export default {
     timeSpanDays: '时间范围不能超过 {days} 天',
     timeSpanHours: '时间范围不能超过 {hours} 小时',
     starInvalid: '仅支持结尾一个 *（前缀匹配），开头 / 中间的 * 不合法',
-    minMax: 'Min 不能大于 Max',
+    // 两条仅模块 1 消费（FilterArea / RuleSearchView），措辞随其控件中文名（最小耗时 / 最大耗时、Server 编号，2026-12-24）
+    minMax: '最小耗时不能大于最大耗时',
     numberRange: '请输入 {min} ~ {max} 的数值',
     decimals: '小数位最多 {n} 位',
-    serverNumber: 'Server Number 需为 1~1000 的正整数，多个用英文逗号分隔',
+    serverNumber: 'Server 编号需为 1~1000 的正整数，多个用英文逗号分隔',
     required: '此项为必填',
     lengthLimit: '长度不能超过 {n} 个字符',
     charLimit: '仅允许 {chars}',

@@ -206,6 +206,18 @@ body {
   box-shadow: none !important;
 }
 
+/* 实底按钮禁用态（用户定稿 2026-12-24：字保持白色、整件带灰度压淡）：
+   Vuetify 4 实底钮的禁用观感 = surface 底 + 当前色 46% 垫层，但其 bg-* 工具类把底色、字色一并压回原色，
+   下方交互基线又把垫层摘成 0——禁用后与可用态只差一圈阴影。现与其余控件同机制（整件 opacity 压淡，
+   FvSwitch 2026-11-03 定稿即此），但实底**文字**钮不能用 0.26（白字对比仅 1.1:1 不可读），取 0.6：
+   底随页面底色淡出、字保持白色（白字对比 2.0:1），语义色钮天然按各自色相淡出、无需分档；
+   已否两轮：中性灰底 + 灰字（与开关色相不同源）、淡底 + 次要灰字（字色变了，用户要求保白字）；
+   loading 态 Vuetify 不加 v-btn--disabled，不受影响 */
+.v-btn.v-btn--disabled[class*='bg-'] {
+  opacity: 0.6 !important;
+  box-shadow: none !important;
+}
+
 /* 卡片 10px：Vuetify 4 写死 4px 且不消费 --v-card-border-radius（同按钮问题），须直接覆盖 */
 .v-card {
   border-radius: var(--vui-radius) !important;
@@ -484,7 +496,8 @@ html.vui-light .v-application {
 /* ===== 两列表单栅格（CreateUserDialog / EditUserDialog 共用，2026-10-19 定稿；
    2026-11-05 增通用名 .vui-form-grid——Server Hang Config 弹窗两列化引入，旧名同源别名保留） =====
    DOM 顺序即行分配；跨两列元素挂 .vui-user-form--span；
-   FvTimer 拉满所在列（框左右缘与首行控件对齐），时钟钮贴框右缘 */
+   FvTimer 在栅格内拉满所在列（框左右缘与首行控件对齐）——2026-12-24 起为 FvTimer 组件默认，
+   原此处三条拉满规则退役（其中时钟钮 margin-left:auto 因组件自身同特异度规则后注入，从未生效） */
 .vui-form-grid,
 .vui-user-form-grid {
   display: grid;
@@ -494,24 +507,12 @@ html.vui-light .v-application {
   align-items: start;
 }
 /* 单列变体（2026-10-19 拆分定稿：EditUserDialog / EditUserRolePolicyDialog / ResetPasswordDialog
-   一列排布、首格禁用用户名）：栅格/FvTimer 拉满逻辑与两列档共用，仅列数收为 1 */
+   一列排布、首格禁用用户名）：栅格与两列档共用，仅列数收为 1（FvTimer 拉满为组件默认，不随列数） */
 .vui-user-form-grid--one-col {
   grid-template-columns: minmax(0, 1fr);
 }
 .vui-user-form-grid > .vui-user-form--span {
   grid-column: 1 / -1;
-}
-.vui-user-form-grid .fv-timer__box {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-/* 拉满后段输入等比伸展（行内 width=基宽，flex-grow 均分余量），年月日不挤左、随框自适应 */
-.vui-user-form-grid .fv-timer__seg {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.vui-user-form-grid .fv-timer__btn {
-  margin-left: auto;
 }
 
 /* ===== 字段间距规格（用户定稿 2026-10-20 五调：上 3px / 左右 3px / 下 7px）=====

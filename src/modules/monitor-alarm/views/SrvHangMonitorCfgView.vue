@@ -182,14 +182,16 @@ function cancel() {
 /* ===== 校验与提交 ===== */
 const requiredRule = (v: unknown) =>
   (typeof v === 'string' ? !!v.trim() : Array.isArray(v) ? v.length > 0 : !!v) || t('validation.required')
-const thresholdRules = [
-  requiredRule,
-  (v: string) => {
-    const s = String(v ?? '').trim()
-    const n = parseInt(s, 10)
-    return (INT_RE.test(s) && n >= 1 && n <= 65535) || t('monitorAlarm.srvHangMonitor.validation.thresholdRange')
-  },
-]
+/** 阈值整数规则（报错文案在校验时才翻译——语言切换即时生效） */
+const intRangeRule = (min: number, max: number, msgKey: string) => (v: string) => {
+  const s = String(v ?? '').trim()
+  const n = parseInt(s, 10)
+  return (INT_RE.test(s) && n >= min && n <= max) || t(msgKey)
+}
+/** maxDelay 5~300 秒（不小于 5 秒、不大于 5 分钟——后端 telemetry-hub v1.0.4 收窄，2026-12-24 定）；
+ *  maxRuleCost 照旧 1~65535 秒。两条报错文案分开（超限时标出各自的允许范围） */
+const maxDelayRules = [requiredRule, intRangeRule(5, 300, 'monitorAlarm.srvHangMonitor.validation.maxDelayRange')]
+const maxRuleCostRules = [requiredRule, intRangeRule(1, 65535, 'monitorAlarm.srvHangMonitor.validation.maxRuleCostRange')]
 
 const envModel = computed<string | undefined>({
   get: () => form.environment || undefined,
@@ -378,7 +380,7 @@ async function onDelete(row: ServerHangMonitorCfgDto) {
             :label="t('monitorAlarm.srvHangMonitor.columns.maxDelay')"
             :hint="t('monitorAlarm.srvHangMonitor.form.maxDelayHint')"
             show-hint
-            :rules="thresholdRules"
+            :rules="maxDelayRules"
             required
             :disabled="disabled"
           />
@@ -387,7 +389,7 @@ async function onDelete(row: ServerHangMonitorCfgDto) {
             :label="t('monitorAlarm.srvHangMonitor.columns.maxRuleCost')"
             :hint="t('monitorAlarm.srvHangMonitor.form.maxRuleCostHint')"
             show-hint
-            :rules="thresholdRules"
+            :rules="maxRuleCostRules"
             required
             :disabled="disabled"
           />

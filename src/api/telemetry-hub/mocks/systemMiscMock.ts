@@ -131,6 +131,20 @@ const miscRows: SystemMiscDto[] = [
     updatedBy: 'DBA',
   },
   {
+    // 监控 Dashboard 关注环境（模块2 · 07 §4.3）：首页看板进页读它决定只展示哪一个环境的请求数时序。
+    // 分类 dashboard 与后端种子同值（小写；本 mock 其余类目是演示用大写）——看板按 category=dashboard 精确取
+    item: 'mes.dashboard.focused.environment',
+    category: 'dashboard',
+    description: '监控 Dashboard 关注的环境（空 = 关注全部环境；非空须是 mes.global.environments 里的某一个）',
+    valueType: 'Text',
+    value: 'PROD',
+    defaultValue: null,
+    createdAt: '20261211100930',
+    createdBy: 'DBA',
+    updatedAt: '20261211100930',
+    updatedBy: 'DBA',
+  },
+  {
     item: 'mes.rule.results',
     category: 'Rule',
     description: 'Rule Result 候选（rule_result/list 源）',

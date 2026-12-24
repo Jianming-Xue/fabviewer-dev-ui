@@ -1,6 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
 
-import type { FvDict, FvFeature, FvModule, FvModuleMessages } from '@/shared/module'
+import type { FvDict, FvFeature, FvHomeHook, FvModule, FvModuleMessages } from '@/shared/module'
 
 import configModule from './config'
 import monitorAlarmModule from './monitor-alarm'
@@ -10,8 +10,8 @@ import securityModule from './security'
 
 /**
  * 模块注册表（2026-10-15）：契约实体在 shared/module（Fv 前缀），
- * 本文件只对外暴露方法——菜单 / 路由 / 权限目录 / 权限树 / 词典聚合，全部由功能树派生。
- * 装一个模块 = 新增目录 + 下方数组加一行；卸载 = 删掉那行（菜单/路由/词典/权限目录随失）。
+ * 本文件只对外暴露方法——菜单 / 路由 / 权限目录 / 权限树 / 词典聚合 / Home 页钩子，全部由模块清单派生。
+ * 装一个模块 = 新增目录 + 下方数组加一行；卸载 = 删掉那行（菜单/路由/词典/权限目录/Home 钩子随失）。
  */
 const modules: FvModule[] = [
   ruleSearchingModule, // 日志检索与分析 · MES Rule 信息检索
@@ -97,6 +97,25 @@ export function getRoutes(): RouteRecordRaw[] {
 
 /* 权限目录 / 权限配置树投影已于 2026-10-16 删除：目录零消费方；权限树适配器
    （modules/security/components/PermissionTree.vue）直接遍历 getModules() 的功能树。 */
+
+/* ===== Home 页钩子（2026-12-24 用户定稿）：全局唯一的首页挂载位 =====
+   模块在 manifest 的 home 字段自声明要挂的组件，HomeView 进入时来此取钩子渲染——app 层不直接 import 业务模块。
+   全局只允许一个模块声明；多于一个属配置错误：console.error 一次（防重复渲染刷屏，同 FvTable more 守卫口径），
+   并取模块序首个，首页不至于空白 */
+let homeGuardFired = false
+
+export function getHomeHook(): FvHomeHook | undefined {
+  const declared = modules.filter((m) => m.home)
+  if (declared.length > 1 && !homeGuardFired) {
+    homeGuardFired = true
+    console.error(
+      `[registry] Home 页钩子全局只允许一个模块声明，现有 ${declared.length} 个：` +
+        declared.map((m) => `${m.id}(${m.home?.id})`).join('、') +
+        '——已取模块序首个',
+    )
+  }
+  return declared[0]?.home
+}
 
 /* ===== 词典聚合：各模块私有词典按语言合并（模块卸载词条随失） ===== */
 

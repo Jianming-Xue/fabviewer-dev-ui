@@ -6,11 +6,16 @@ import { msToSeconds } from '@/shared/utils/time'
 export type ColumnKind =
   | 'plain'
   | 'mono'
+  /** TID 单值（用户定稿 2026-12-24）：超 TID_MAX_CHARS 字缩写、每格带复制钮（shared FvEllipsisCopy）；导出仍取完整值 */
+  | 'tid'
   | 'multi'
   | 'result'
   | 'seconds'
   | 'breakdown-lock'
   | 'breakdown-call'
+
+/** TID 列缩写阈值（字符数，用户定稿 2026-12-24）：超过即显示前 20 字 + 省略号，复制钮复制的仍是完整值 */
+export const TID_MAX_CHARS = 20
 
 export interface ResultColumn {
   key: string
@@ -43,7 +48,7 @@ export function buildResultColumns(
     { key: 'lotId', kind: 'multi', title: t('ruleSearch.columns.lotId') },
     { key: 'carrierId', kind: 'multi', title: t('ruleSearch.columns.carrierId') },
     { key: 'userId', kind: 'multi', title: t('ruleSearch.columns.userId') },
-    { key: 'tid', kind: 'multi', title: t('ruleSearch.columns.tid'), width: 170 },
+    { key: 'tid', kind: 'tid', title: t('ruleSearch.columns.tid') },
   ]
 
   if (settings.showTotalCost) {

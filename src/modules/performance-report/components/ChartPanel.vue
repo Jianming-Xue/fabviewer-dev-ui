@@ -25,13 +25,17 @@ const props = withDefaults(
     /** 显示逐级回退/重置两钮（时序缩放图，doc 03 §3.3） */
     zoomable?: boolean
     canZoomOut?: boolean
-    /** 图高 px（缺省 300） */
+    /** 图高 px（缺省 300；fill 档忽略） */
     height?: number
+    /** 纵向铺满父容器剩余高度（2026-12-24 TXN 负载页用户定稿）：外壳改 flex 列、
+     *  host 吃满标题行以下全部空间（尺寸变化仍走既有 ResizeObserver → inst.resize）；
+     *  父链须给确定高度（消费方卡 flex:1 + 本档 height:100%） */
+    fill?: boolean
     loading?: boolean
     /** 整帧 option（markRaw 引用） */
     option?: unknown
   }>(),
-  { zoomable: false, canZoomOut: false, height: 300, loading: false },
+  { zoomable: false, canZoomOut: false, height: 300, fill: false, loading: false },
 )
 
 const emit = defineEmits<{
@@ -101,7 +105,7 @@ defineExpose({ getInstance: () => instRef.value, getHost: () => hostEl.value })
 </script>
 
 <template>
-  <div class="perf-chart">
+  <div class="perf-chart" :class="{ 'perf-chart--fill': fill }">
     <div class="perf-chart__head">
       <div class="perf-chart__titles">
         <span class="perf-chart__title">{{ title }}</span>
@@ -127,7 +131,7 @@ defineExpose({ getInstance: () => instRef.value, getHost: () => hostEl.value })
         </v-tooltip>
       </div>
     </div>
-    <div ref="hostEl" class="perf-chart__host" :style="{ height: `${height}px` }" />
+    <div ref="hostEl" class="perf-chart__host" :style="fill ? undefined : { height: `${height}px` }" />
     <div v-if="loading" class="perf-chart__loading">
       <FvSpinner />
     </div>
@@ -171,6 +175,17 @@ defineExpose({ getInstance: () => instRef.value, getHost: () => hostEl.value })
 }
 .perf-chart__host {
   width: 100%;
+}
+/* fill 档（2026-12-24）：外壳 flex 列撑满父高，host 吃标题行以下全部剩余空间 */
+.perf-chart--fill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.perf-chart--fill .perf-chart__host {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .perf-chart__loading {
   position: absolute;
