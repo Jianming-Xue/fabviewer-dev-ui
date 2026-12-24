@@ -226,7 +226,7 @@ const keyOf = (row: unknown): unknown => (props.rowKey ? (row as Record<string, 
 
 /** 行等价判定（key 优先，引用兜底） */
 const sameRow = (a: unknown, b: unknown): boolean =>
-  !!props.rowKey ? keyOf(a) === keyOf(b) && keyOf(a) !== undefined : a === b
+  props.rowKey ? keyOf(a) === keyOf(b) && keyOf(a) !== undefined : a === b
 
 /** 勾选身份 = 行身份 */
 const itemValue = (row: unknown) => keyOf(row)
@@ -563,6 +563,10 @@ function syncWrapperRef() {
 /** 距底多少像素算「触底」——RuleLogDialog 同款 48px 档 */
 const INFINITE_BOTTOM_GAP = 48
 
+/** VDataTable 的 body.append 插槽名（拉尽尾行用）：名字带点号，模板里经动态插槽名引用——
+ *  直接写 `#body.append` 编译结果相同，但会被 eslint vue/valid-v-slot 把 .append 当修饰符误报 */
+const END_HINT_SLOT = 'body.append'
+
 /** 还有下一页：pageContent 缺失即无从判定（不触发，守卫报错见 data watch） */
 const infiniteHasMore = computed(() => !!props.pageContent && pageIndex.value < totalPage.value)
 
@@ -745,7 +749,7 @@ onBeforeUnmount(() => {
       <!-- 拉尽尾行（2026-12-16）：infinite+endHint 且有行且无下一页时，tbody 末尾弱文本「搜索完毕」
            （doc 模块1 §3.1：cursor 取完后最底部显示；单批即尽同样生效）。
            走 VDataTable body.append 槽=随内容自然滚动；默认关（性能报告已有页面级文本，零干扰） -->
-      <template v-if="infinite && endHint && display.length > 0 && !infiniteHasMore" #body.append>
+      <template v-if="infinite && endHint && display.length > 0 && !infiniteHasMore" #[END_HINT_SLOT]>
         <tr class="fv-table__end-hint">
           <td :colspan="tableHeaders.length + (selectMode === 'multiple' ? 1 : 0)">
             {{ t('common.searchDone') }}
