@@ -194,24 +194,33 @@ function onPanelReady(api: { getInstance: () => EChartsInstance | undefined; get
 .ptl-search {
   flex: 0 0 auto;
 }
+/* 五等分搜索行（2026-12-24 用户定稿，先四等分后改五）：整行五等分、末列留空，
+   三条件各占一列（比旧三等分短），查询钮跟环境下拉框贴第 4 列左缘（justify-self:start）。
+   列距 8px：1280 pane 宽下列宽 ≈191px，容得下 FvTimer 内容宽 189px（盒只伸不缩，列宽不足会溢出
+   格子、右缘与环境框错位 5px——实测 10px 列距档翻车后收 8px，见 fvtimer-layout-gotchas）；
+   窄于 1280 降三列、查询钮换行到次行行首。 */
 .ptl-search__form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 16px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px 8px;
   padding: 12px;
 }
-/* 三条件等宽 + 底缘与查询钮平齐（2026-12-24 用户定稿）：
-   ① 等宽——FvTextSelect 根（Vuetify .v-input 自带 flex:1 1 auto）默认吃光整行余宽（实测 465px），
-      两个 FvTimer 按内容定宽（实测 189px）；统一改为同 basis 等分伸展，任意窗宽下三者恒等宽。
-      basis 220px ≥ 定时器内容宽 189px：窄屏触发 flex-wrap 整只换行、不压缩段输入（FvTimer 盒只伸不缩）。
-   ② 平齐——tokens.css 字段规格给 .fv-timer/.fv-text-select 挂了 7px 下外距，而按钮没有；
-      align-items:flex-end 对齐的是外边距盒 → 控件可见底缘恒比按钮高 7px（实测 127 vs 134）。
-      此处清零下外距（上/左右 3px 保留），可见底缘即与查询钮同线。 */
+.ptl-search__form > .v-btn {
+  justify-self: start;
+}
+@media (max-width: 1279px) {
+  .ptl-search__form {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* 清零 tokens 字段外边距（3/3/7）：① 下 7px——align-items:end 对齐外边距盒，按钮无下外距 →
+   控件可见底缘会高 7px（实测 127 vs 134）；② 左右 3px——栅格列宽须整个让给控件盒
+   （FvTimer 盒只伸不缩、内容宽 189px，列宽被外边距吃掉 6px 即溢出格子、右缘与环境框错位，
+   实测 185 vs 189 翻车）；横排间距改由 grid gap 单一承担 */
 .ptl-search__form > .fv-timer,
 .ptl-search__form > .fv-text-select {
-  flex: 1 1 220px;
-  margin-bottom: 0;
+  margin: 0;
 }
 .ptl-error {
   flex: 0 0 auto;

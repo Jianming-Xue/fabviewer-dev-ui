@@ -1,8 +1,11 @@
 <script setup lang="ts">
-// 模块 3 · doc 03 MES 服务负载报告（S1 实施，2026-12-15）：
-// 搜索卡 4 项全必选（时间 ≤2 天）固定顶部（doc §2.1/§2.4）→ 接口 A 一次性全量 →
-// 按 Host IP 自上而下 N 张柱状图（doc §3.1），每图独立缩放（框选/滚动/回退/重置，useSeriesChart）、
-// 下载为图片；缩放/分桶/空桶补 0 全前端零请求（doc §四）。
+// 模块 3 · doc 03 MES 服务负载报告（S1 实施，2026-12-15；2026-12-24 走查定稿批）：
+// 搜索卡 4 项全必选（时间 ≤2 天）固定顶部（doc §2.1/§2.4），一行五等分（四控件占前四列、
+// 查询钮跟 Server Category 贴第 5 列、底缘齐平，TXN 负载均衡页同方），违反各自校验规则即
+// 控件红提示 + 查询钮禁用（doc 04/05 同口径）→ 接口 A 一次性全量 →
+// 按 Host IP 自上而下 N 张柱状图（doc §3.1），每图标题「AP（Host IP）: Server Category」；
+// 每图独立缩放（框选 + 常驻滑轨，useSeriesChart slider:'always'，缩窗职能归滑轨、
+// 不挂回退/重置钮）、下载为图片；缩放/分桶/空桶补 0 全前端零请求（doc §四）。
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -42,7 +45,6 @@ const epoch = ref(0)
 interface PanelEntry {
   ctrl: SeriesChartController
   option: unknown
-  canZoomOut: boolean
 }
 const panels = shallowRef<Record<string, PanelEntry>>({})
 
@@ -61,6 +63,11 @@ onMounted(() => {
 })
 
 const canSearch = computed(() => timeIssues.value.length === 0 && !!env.value && !!cat.value)
+
+/** 条件红提示实时挂各自控件（doc 04/05 同口径，2026-12-24 用户定稿）：
+ *  时间项=实时跨度校验（issueMsg），环境/Category 项=未选必填——查询钮同步禁用 */
+const envIssues = computed(() => (!env.value ? [t('perfReport.common.environmentRequired')] : []))
+const catIssues = computed(() => (!cat.value ? [t('perfReport.common.serverCategoryRequired')] : []))
 
 async function search(): Promise<void> {
   if (!canSearch.value || loading.value) return
@@ -87,17 +94,14 @@ async function search(): Promise<void> {
         .sort((a, b) => a.t - b.t)
       const entry: PanelEntry = {
         option: undefined,
-        canZoomOut: false,
         ctrl: createSeriesChart([{ key: h.ipaddress, points }], full, {
           onOption: (o) => {
             entry.option = o
             panels.value = { ...panels.value }
           },
-          onState: (s) => {
-            entry.canZoomOut = s.canZoomOut
-            panels.value = { ...panels.value }
-          },
-        }, { type: 'bar' }),
+          // 不挂回退/重置钮：缩窗职能归常驻滑轨（2026-12-24 用户定稿，doc 04 同口径）
+          onState: () => {},
+        }, { type: 'bar', slider: 'always' }),
       }
       next[h.ipaddress] = entry
     }
@@ -127,8 +131,9 @@ function onPanelDispose(ip: string): void {
   panelCtrls.get(ip)?.unbind()
   panelCtrls.delete(ip)
 }
-function chartTitle(): string {
-  return cat.value ? `${env.value} : ${cat.value}` : env.value
+/** 每图标题「AP（Host IP）: Server Category」（2026-12-24 用户定稿，替代原全局「环境 : Category」；IP 带括号） */
+function chartTitle(ip: string): string {
+  return `AP (${ip}) : ${cat.value}`
 }
 </script>
 
@@ -157,12 +162,14 @@ function chartTitle(): string {
           v-model="env"
           :items="envItems"
           :label="t('perfReport.common.environment')"
+          :error-messages="envIssues"
           required
         />
         <FvTextSelect
           v-model="cat"
           :items="catItems"
           :label="t('perfReport.common.serverCategory')"
+          :error-messages="catIssues"
           required
         />
         <FvSearchButton :disabled="!canSearch || loading" :loading="loading" />
@@ -177,18 +184,15 @@ function chartTitle(): string {
     <div class="psl-charts">
       <template v-if="hosts.length">
         <FvCard v-for="ip in hosts" :key="`${epoch}-${ip.ipaddress}`" border class="psl-chart-card">
+          <!-- 2026-12-24 用户定稿：不挂回退/重置两钮（缩窗职能归常驻滑轨），每图标题 AP+Category -->
           <ChartPanel
-            :title="chartTitle()"
+            :title="chartTitle(ip.ipaddress)"
             :file-name="`${ip.ipaddress}-loading`"
-            zoomable
-            :can-zoom-out="panels[ip.ipaddress]?.canZoomOut ?? false"
             :option="panels[ip.ipaddress]?.option"
             @ready="(api) => onPanelReady(ip.ipaddress, api)"
             @dispose="onPanelDispose(ip.ipaddress)"
             @resize="panels[ip.ipaddress]?.ctrl.render()"
             @theme-change="panels[ip.ipaddress]?.ctrl.render()"
-            @zoom-out="panels[ip.ipaddress]?.ctrl.zoomOut()"
-            @reset-zoom="panels[ip.ipaddress]?.ctrl.resetZoom()"
           />
         </FvCard>
       </template>
@@ -209,12 +213,24 @@ function chartTitle(): string {
 .psl-search {
   flex: 0 0 auto;
 }
+/* 一行五等分（2026-12-24 走查定稿，TXN 负载均衡页同方）：整行五等分，
+   时间2项 + 环境/Server Category 占前四列，查询钮跟 Category 贴第 5 列左缘（justify-self:start）。
+   轨下限 195px 保 FvTimer 外宽 189 + 左右 3px 外距（框只伸不缩，fvtimer-layout-gotchas）。 */
 .psl-search__form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 16px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(195px, 1fr));
+  align-items: end;
+  gap: 12px 8px;
   padding: 12px;
+}
+.psl-search__form > .v-btn {
+  justify-self: start;
+}
+/* 清零 tokens 字段 7px 下外距：align-items:end 对齐外边距盒，按钮无下外距 →
+   控件可见底缘会高 7px；清零后查询钮底缘与四控件可见底缘同线 */
+.psl-search__form > .fv-timer,
+.psl-search__form > .fv-text-select {
+  margin-bottom: 0;
 }
 .psl-error {
   flex: 0 0 auto;
