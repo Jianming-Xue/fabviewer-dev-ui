@@ -265,13 +265,11 @@ export const useAnalysisStore = defineStore('rule-searching-analysis', () => {
     loadOptions,
     sourceFilters,
     sourceSelected,
-    searchedSource: computed(() => activeSourceRo.value !== null),
     searchSource,
     targetFilters,
     sameX,
     deepSearch,
     targetSelected,
-    searchedTarget: computed(() => activeTargetRo.value !== null),
     searchTarget,
     // 双游标区状态扁平暴露（前缀 s/t；顶层 ref → storeToRefs 直解，模板 v-model 无嵌套解包歧义）
     sBatchRows: sourceZone.batchRows,

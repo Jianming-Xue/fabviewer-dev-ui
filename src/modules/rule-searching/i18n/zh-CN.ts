@@ -1,11 +1,12 @@
-/** Rule Searching 模块词典（模块 1 · 日志检索与分析：功能 1 MES Rule 信息检索 + 功能 2 实效分析 + 功能 3 原始日志下载）
+/** Rule Searching 模块词典（模块 1 · 日志检索与分析：功能 1 MES Rule 信息检索 + 功能 2 失效性分析 + 功能 3 原始日志下载）
  *  中文术语（2026-12-24 用户定稿「包含表头」——三页的标签与表头一并中译；取词口径＝通用名词译中文、领域专名留英文：
- *  Rule / Server / Source / Target / TID / EQP / Lot / Carrier / EXEC_STATUS）。
+ *  Rule / Server / TID / EQP / Lot / Carrier / EXEC_STATUS）。
+ *  2026-12-25 用户定稿：Source / Target 界面中文改译「源日志 / 目标日志」（英文侧仍 Source / Target；导出文件名不变）。
  *  Environment=环境、Host IP=主机IP（同模块 2）、Server Category=Server 类别、Server Number=Server 编号、Rule Name=Rule 名称（同 config）、
  *  Min / Max Cost Time=最小 / 最大耗时、Desc Time=时间倒序、Error Code=错误码、Rule Result=Rule 结果；
  *  表头另：Request Type=请求类型、Total Cost Time=总耗时、Item Cost Summary=分项耗时汇总、UnAccounted Cost=未归类耗时；
  *  按钮：Rule Log=Rule 日志、Raw Log=原始日志、Export=导出、Deep Search=深度检索、Compare / Download Rule Info=比对 / 下载 Rule 信息、
- *  Same X=同 Source X。
+ *  Same X=同源日志 X。
  *  2026-12-24 二批改译（用户定稿）：User ID=用户名（英文取 Username）、Server Hang=服务挂起
  *  （列表=服务挂起列表、行内钮 Hang=挂起）、Lock=锁、Call=调用——抽屉 Lock Object / Call Sys=锁对象 / 调用系统，
  *  动态耗时列头随之前缀「锁 / 调用 + 名称」（英文仍 Lock / Call + 名称，不再两种语言同形） */
@@ -13,11 +14,11 @@ export default {
   ruleSearch: {
     nav: {
       root: '日志检索',
-      rootDesc: '日志检索与分析：MES Rule 信息检索 / 实效分析 / 原始日志下载',
+      rootDesc: '日志检索与分析：MES Rule 信息检索 / 失效性分析 / 原始日志下载',
       label: 'MES Rule信息检索',
       labelDesc: '按条件从已落成的 MES 块日志中检索 Rule 信息',
-      analysis: 'MES Rule实效分析',
-      analysisDesc: 'Source / Target 双区检索，上框请求消息 + 下框完整日志比对',
+      analysis: 'MES Rule失效性分析',
+      analysisDesc: '源日志 / 目标日志双区检索，请求消息比对 + 完整日志比对',
       rawLog: '原始日志下载',
       rawLogDesc: '文件级检索、多选整文件打包下载',
     },
@@ -75,7 +76,6 @@ export default {
       callPrefix: '调用',
     },
     states: {
-      notSearched: '填写条件后点击 查询',
       emptyTitle: '暂无数据',
       errorTitle: '查询失败',
       loadFailed: '加载失败 · 点击重试',
@@ -89,7 +89,7 @@ export default {
       compare: '比对 Rule 信息',
       downloadRuleInfo: '下载 Rule 信息',
       download: '下载',
-      sameAs: '同 Source {field}',
+      sameAs: '同源日志{field}',
     },
     drawer: {
       /** 抽屉标题栏 */
@@ -127,13 +127,18 @@ export default {
     },
     exportName: 'RuleInfo',
     analysis: {
-      sourceTitle: 'Source（问题样本）',
-      targetTitle: 'Target（对照基准）',
+      sourceTitle: '源日志（问题样本）',
+      targetTitle: '目标日志（对照基准）',
       compareTitle: 'Rule 信息比对',
-      leftHeader: 'Source',
-      rightHeader: 'Target',
-      keyHeader: 'Key',
-      targetGatedTip: 'Source 列表选中 1 条后启用 Target 区',
+      leftHeader: '源日志',
+      rightHeader: '目标日志',
+      /** 请求消息比对表三列（2026-12-25 用户定稿，FvTable 组织） */
+      paramName: '参数名',
+      sourceValue: '源消息值',
+      targetValue: '目标消息值',
+      /** 必填条件红提示（2026-12-25 用户定稿：红星 + 控件红 Hint + 有 Hint 即禁用查询钮，同模块 3 TXN 负载报告页口径；Source/Target 共用） */
+      envRequired: '请选择环境',
+      tidRequired: '请输入 TID',
       parseFailed: '首行解析失败（结构不完整）',
       syncReleased: '一侧已取完到底，解除滚动同步',
       firstLineBox: '请求消息比对',

@@ -16,9 +16,9 @@ import FvTimer from '@/shared/components/FvTimer.vue'
 import FvSwitch from '@/shared/components/FvSwitch.vue'
 import FvNormalButton from '@/shared/components/FvNormalButton.vue'
 import FvPrimaryButton from '@/shared/components/FvPrimaryButton.vue'
+import FvSearchButton from '@/shared/components/FvSearchButton.vue'
 import FvAlertStrip from '@/shared/components/FvAlertStrip.vue'
 import FvEllipsisCopy from '@/shared/components/FvEllipsisCopy.vue'
-import { useAlertToast } from '@/shared/toast/useAlertToast'
 import { msToSeconds, validateTimeRange } from '@/shared/utils/time'
 import ColumnSettingsDrawer from '../components/ColumnSettingsDrawer.vue'
 import RuleCompareDialog from '../dialogs/RuleCompareDialog.vue'
@@ -29,7 +29,7 @@ import type { MESRuleInfoDto } from '@/api/telemetry-hub/types/ruleInfoTypes'
 import type { ComponentPublicInstance } from 'vue'
 
 /**
- * MES Rule 实效分析页（模块 1 · 功能 2，doc 02，2026-12-16 新建）：
+ * MES Rule 失效性分析页（模块 1 · 功能 2，doc 02，2026-12-16 新建；2026-12-25 用户定稿改中文名）：
  * 上=Source 区（问题样本：5 条件检索 + 升序游标列表 + Export/可选列）；
  * 中=Target 区（对照基准：Same X 七开关 + 自有时间 + Deep Search；门禁=Source 选中 1 条，
  * 未选中全区禁用；Source 换选/取消 → Target 条件复位+列表清空+开关回全关 §3.5）；
@@ -39,7 +39,6 @@ import type { ComponentPublicInstance } from 'vue'
  */
 const FEATURE_URL = '/log-searching/rule-analysis'
 const { t } = useI18n()
-const toast = useAlertToast()
 const store = useAnalysisStore()
 const permission = usePermissionStore()
 const canDownloadAllLog = permission.hasControl(FEATURE_URL, 'rule-searching.analysis-download-all-log')
@@ -48,12 +47,10 @@ const {
   envOptions,
   sourceFilters,
   sourceSelected,
-  searchedSource,
   targetFilters,
   sameX,
   deepSearch,
   targetSelected,
-  searchedTarget,
   sBatchRows,
   sAccumulated,
   sPageIndex,
@@ -84,12 +81,20 @@ const sourceEndErrors = computed(() =>
   sourceTimeIssues.value.filter((i) => i.field === 'end' || i.field === 'both').map((i) => t(i.key)),
 )
 
+/** 必填条件红提示实时挂控件（2026-12-25 用户定稿，同模块 3 TXN 负载报告页口径：
+ *  必填项红星、违反条件即红 Hint、有任一红 Hint 查询钮禁用，不再走 Toast） */
+const sourceEnvErrors = computed(() => (sourceFilters.value.env ? [] : [t('ruleSearch.analysis.envRequired')]))
+const sourceTidErrors = computed(() => (sourceFilters.value.tid ? [] : [t('ruleSearch.analysis.tidRequired')]))
+const canSearchSource = computed(
+  () =>
+    sourceTimeIssues.value.length === 0 &&
+    sourceEnvErrors.value.length === 0 &&
+    sourceTidErrors.value.length === 0,
+)
+
 function onSearchSource() {
-  if (sourceTimeIssues.value.length > 0) {
-    toast.warning(t(sourceTimeIssues.value[0]?.key ?? 'validation.timeRequired'))
-    return
-  }
-  if (!store.searchSource()) toast.warning(t('validation.required'))
+  if (!canSearchSource.value || sLoading.value) return
+  store.searchSource()
 }
 
 // ===== Target 检索（门禁=Source 选中；Same Environment 勾上=取 Source 行 env） =====
@@ -103,25 +108,42 @@ const targetEndErrors = computed(() =>
   targetTimeIssues.value.filter((i) => i.field === 'end' || i.field === 'both').map((i) => t(i.key)),
 )
 
+/** 环境必填——但勾了 Same Environment 时取 Source 行值、控件禁用，不再要求手填（store §3.1 同口径） */
+const targetEnvErrors = computed(() =>
+  targetFilters.value.env || sameX.value.environment ? [] : [t('ruleSearch.analysis.envRequired')],
+)
+/** 校验不通过即禁用查询钮、红 Hint 实时落控件（2026-12-25 用户定稿，与 Source 区同口径，Toast 已撤） */
+const canSearchTarget = computed(
+  () => targetEnabled.value && targetTimeIssues.value.length === 0 && targetEnvErrors.value.length === 0,
+)
+
 function onSearchTarget() {
-  if (!targetEnabled.value) return
-  if (targetTimeIssues.value.length > 0) {
-    toast.warning(t(targetTimeIssues.value[0]?.key ?? 'validation.timeRequired'))
-    return
-  }
-  if (!store.searchTarget()) toast.warning(t('validation.required'))
+  if (!canSearchTarget.value || tLoading.value) return
+  store.searchTarget()
 }
 
 // 开关名里的字段名走各控件同名词典键（2026-12-24 翻译走查：随语言切换，不再写死英文）
-const SAME_X_FIELDS = [
+// 2026-12-25 用户定稿拆两档：环境/主机IP/Server ID 常驻首行；EQP/Carrier/Lot/Rule 结果进第二行折叠区（默认隐藏）
+const SAME_X_BASE = [
   { key: 'environment', labelKey: 'ruleSearch.filter.env' },
   { key: 'hostIp', labelKey: 'ruleSearch.filter.ipaddress' },
   { key: 'serverId', labelKey: 'ruleSearch.columns.serverId' },
+] as const
+const SAME_X_MORE = [
   { key: 'eqp', labelKey: 'ruleSearch.filter.eqp' },
   { key: 'carrier', labelKey: 'ruleSearch.filter.carrier' },
   { key: 'lot', labelKey: 'ruleSearch.filter.lot' },
   { key: 'ruleResult', labelKey: 'ruleSearch.filter.ruleResult' },
 ] as const
+
+/** Same X 折叠区开关（默认隐藏，同功能 1「展开更多条件」机制；收起即清空四个勾选，不留隐式条件） */
+const sameXMore = ref(false)
+function toggleSameXMore() {
+  sameXMore.value = !sameXMore.value
+  if (!sameXMore.value) {
+    for (const f of SAME_X_MORE) sameX.value[f.key] = false
+  }
+}
 
 // ===== 列头（两表共用一份列设置 §2.6；无 Server Hang 段 §2.5） =====
 const visibleColumns = computed(() => buildResultColumns(columns.value, dynamicColumns.value, t))
@@ -188,7 +210,7 @@ onBeforeUnmount(() => {
   for (const u of unwires) u()
 })
 
-// ===== 列设置抽屉（两表共用一份 §2.6；D4 定稿=Target 行可选列入口，Source 行 Export 旁同开一实例） =====
+// ===== 列设置抽屉（两表共用一份 §2.6；2026-12-25 用户定稿=唯一入口在 Source 结果卡右下角，Target 行钮已撤） =====
 const columnsOpen = ref(false)
 
 // ===== Export（§2.7/§3.8）：已加载全部行、只导显示中的列；Source_/Target_ 前缀区分 =====
@@ -253,12 +275,14 @@ async function onDownloadRuleInfo() {
     <FvCard border class="vui-analysis-page__search">
       <div class="pa-4 vui-analysis-page__body">
         <div class="text-subtitle-2 font-weight-bold mb-2">{{ t('ruleSearch.analysis.sourceTitle') }}</div>
-        <div class="vui-analysis-grid">
-          <FvTextSelect v-model="sourceFilters.env" :items="envOptions" :label="t('ruleSearch.filter.env')" />
+        <!-- 五等分一行（2026-12-25 用户定稿，同模块 3 TXN 负载报告页口径）：开始/结束时间占第 1、2 格，
+             环境/Rule 名称/TID 占 3~5 格，带前缀图标的查询钮跟在 TID 后；校验不通过即禁用（原因见各控件红 Hint） -->
+        <div class="vui-source-grid">
           <FvTimer
             v-model="sourceFilters.startTime"
             mode="datetime"
             precision="minute"
+            required
             :label="t('ruleSearch.filter.startTime')"
             :error-messages="sourceStartErrors"
           />
@@ -266,14 +290,25 @@ async function onDownloadRuleInfo() {
             v-model="sourceFilters.endTime"
             mode="datetime"
             precision="minute"
+            required
             :label="t('ruleSearch.filter.endTime')"
             :error-messages="sourceEndErrors"
           />
+          <FvTextSelect
+            v-model="sourceFilters.env"
+            :items="envOptions"
+            required
+            :label="t('ruleSearch.filter.env')"
+            :error-messages="sourceEnvErrors"
+          />
           <FvTextInput v-model="sourceFilters.ruleName" :label="t('ruleSearch.filter.ruleName')" />
-          <FvTextInput v-model="sourceFilters.tid" :label="t('ruleSearch.filter.tid')" />
-        </div>
-        <div class="d-flex justify-end mt-2">
-          <FvPrimaryButton @click="onSearchSource">{{ t('common.search') }}</FvPrimaryButton>
+          <FvTextInput
+            v-model="sourceFilters.tid"
+            required
+            :label="t('ruleSearch.filter.tid')"
+            :error-messages="sourceTidErrors"
+          />
+          <FvSearchButton :disabled="!canSearchSource || sLoading" :loading="sLoading" @click="onSearchSource" />
         </div>
       </div>
     </FvCard>
@@ -297,8 +332,6 @@ async function onDownloadRuleInfo() {
         row-key="blockId"
         select-mode="single"
         end-hint
-        refresh
-        @refresh="onSearchSource"
       >
         <template v-for="col in fixedCols" :key="col.key">
           <FvTableHeader
@@ -371,36 +404,42 @@ async function onDownloadRuleInfo() {
         >
           {{ t('ruleSearch.buttons.export') }}
         </FvNormalButton>
+        <v-spacer />
+        <!-- 可选列：Source/Target 共用一个入口，钉在 Source 右下角（2026-12-25 用户定稿；两表本就共用一份列设置） -->
         <FvNormalButton variant="outlined" :disabled="sLoading" @click="columnsOpen = true">
           {{ t('common.optionalColumns') }}
         </FvNormalButton>
-        <v-spacer />
-        <span class="text-caption text-medium-emphasis">
-          {{ sBatchRows.length === 0 && !sLoading
-            ? (searchedSource ? t('ruleSearch.states.emptyTitle') : t('ruleSearch.states.notSearched'))
-            : '' }}
-        </span>
       </div>
     </FvCard>
 
     <!-- Target 区（对照基准）：门禁=Source 选中 1 条 §3.1 -->
     <FvCard
       border
-      class="vui-analysis-page__search"
+      class="vui-analysis-page__search vui-analysis-page__search--target"
       :class="{ 'vui-target--gated': !targetEnabled }"
     >
       <div class="pa-4 vui-analysis-page__body">
-        <div class="d-flex align-center mb-2">
-          <div class="text-subtitle-2 font-weight-bold">{{ t('ruleSearch.analysis.targetTitle') }}</div>
-          <span v-if="!targetEnabled" class="text-caption text-medium-emphasis ml-3">
-            {{ t('ruleSearch.analysis.targetGatedTip') }}
-          </span>
+        <div class="text-subtitle-2 font-weight-bold mb-2">{{ t('ruleSearch.analysis.targetTitle') }}</div>
+
+        <!-- Same X 开关行 1（2026-12-25 用户定稿：4 等分、每开关占一格；常驻三开关 + 展开/收起钮占第 4 格） -->
+        <div class="vui-samex-grid mb-1">
+          <FvSwitch
+            v-for="f in SAME_X_BASE"
+            :key="f.key"
+            v-model="sameX[f.key]"
+            :label="t('ruleSearch.buttons.sameAs', { field: t(f.labelKey) })"
+            :disabled="!targetEnabled"
+          />
+          <FvPrimaryButton variant="text" class="vui-samex-toggle" @click="toggleSameXMore">
+            <v-icon :icon="sameXMore ? 'fas fa-angles-up' : 'fas fa-angles-down'" start size="14" />
+            {{ sameXMore ? t('common.collapseMore') : t('common.expandMore') }}
+          </FvPrimaryButton>
         </div>
 
-        <!-- Same X 七开关（默认全关 §3.2；勾上取 Source 行同名字段） -->
-        <div class="vui-samex-grid mb-2">
+        <!-- Same X 开关行 2（折叠区，默认隐藏；四开关各占一格，收起即清空勾选不留隐式条件） -->
+        <div v-if="sameXMore" class="vui-samex-grid mb-1">
           <FvSwitch
-            v-for="f in SAME_X_FIELDS"
+            v-for="f in SAME_X_MORE"
             :key="f.key"
             v-model="sameX[f.key]"
             :label="t('ruleSearch.buttons.sameAs', { field: t(f.labelKey) })"
@@ -408,17 +447,15 @@ async function onDownloadRuleInfo() {
           />
         </div>
 
-        <div class="vui-analysis-grid">
-          <FvTextSelect
-            v-model="targetFilters.env"
-            :items="envOptions"
-            :label="t('ruleSearch.filter.env')"
-            :disabled="!targetEnabled || sameX.environment"
-          />
+        <!-- 检索行（2026-12-25 用户定稿，与 Source 区同口径）：五等分，开始/结束时间占第 1、2 格、环境第 3 格，
+             深度检索开关与查询钮（带前缀图标）同组紧跟环境后（开关垂直居中于钮）；
+             必填红星 + 红 Hint + 违反即禁用（Same Environment 勾上时环境免填不标错） -->
+        <div class="vui-target-grid">
           <FvTimer
             v-model="targetFilters.startTime"
             mode="datetime"
             precision="minute"
+            required
             :label="t('ruleSearch.filter.startTime')"
             :error-messages="targetStartErrors"
             :disabled="!targetEnabled"
@@ -427,22 +464,30 @@ async function onDownloadRuleInfo() {
             v-model="targetFilters.endTime"
             mode="datetime"
             precision="minute"
+            required
             :label="t('ruleSearch.filter.endTime')"
             :error-messages="targetEndErrors"
             :disabled="!targetEnabled"
           />
-          <FvSwitch
-            v-model="deepSearch"
-            :label="t('ruleSearch.buttons.deepSearch')"
-            :disabled="!targetEnabled"
-            class="mt-1"
+          <FvTextSelect
+            v-model="targetFilters.env"
+            :items="envOptions"
+            required
+            :label="t('ruleSearch.filter.env')"
+            :error-messages="targetEnvErrors"
+            :disabled="!targetEnabled || sameX.environment"
           />
+          <!-- 深度检索开关不单独占格：与查询钮同组（开关垂直居中于钮），整组紧跟环境框后（2026-12-25 用户定稿） -->
+          <div class="vui-target-actions">
+            <FvSwitch
+              v-model="deepSearch"
+              :label="t('ruleSearch.buttons.deepSearch')"
+              :disabled="!targetEnabled"
+            />
+            <FvSearchButton :disabled="!canSearchTarget || tLoading" :loading="tLoading" @click="onSearchTarget" />
+          </div>
         </div>
-        <div class="d-flex justify-end mt-2">
-          <FvPrimaryButton :disabled="!targetEnabled" @click="onSearchTarget">
-            {{ t('common.search') }}
-          </FvPrimaryButton>
-        </div>
+
       </div>
     </FvCard>
 
@@ -465,8 +510,6 @@ async function onDownloadRuleInfo() {
         row-key="blockId"
         select-mode="single"
         end-hint
-        refresh
-        @refresh="onSearchTarget"
       >
         <template v-for="col in fixedCols" :key="col.key">
           <FvTableHeader
@@ -538,9 +581,6 @@ async function onDownloadRuleInfo() {
         >
           {{ t('ruleSearch.buttons.export') }}
         </FvNormalButton>
-        <FvNormalButton variant="outlined" :disabled="!targetEnabled || tLoading" @click="columnsOpen = true">
-          {{ t('common.optionalColumns') }}
-        </FvNormalButton>
         <v-divider vertical class="mx-2 my-1" />
         <!-- Download Rule Info：Target 选中 1 行 + DownloadAllLog 权限；下载的是 Source 那条（§4.1） -->
         <FvPrimaryButton :disabled="!targetSelected || !canDownloadAllLog || downloading" @click="onDownloadRuleInfo">
@@ -549,12 +589,6 @@ async function onDownloadRuleInfo() {
         <FvPrimaryButton :disabled="!comparing" @click="onCompare">
           {{ t('ruleSearch.buttons.compare') }}
         </FvPrimaryButton>
-        <v-spacer />
-        <span class="text-caption text-medium-emphasis">
-          {{ tBatchRows.length === 0 && !tLoading && targetEnabled
-            ? (searchedTarget ? t('ruleSearch.states.emptyTitle') : t('ruleSearch.states.notSearched'))
-            : '' }}
-        </span>
       </div>
     </FvCard>
 
@@ -581,9 +615,9 @@ async function onDownloadRuleInfo() {
 /* 满高布局链（用户管理页同构，用户定稿 2026-12-24）：页面为 flex 列——两张结果卡均分剩余高度（basis 0）并各自
    收成 flex 列，FvTable 在卡内收高、表内滚动，卡底操作按钮行固定在滚动区之外。
    页面整体不出滚动条：结果卡各保底 150px（约表头 + 近一整行 + 按钮行；再抬下限会把搜索卡的查询钮裁掉半截，
-   900px 高实测 172px 档即如此）；空间仍不够时由两张搜索卡按比例收缩、条件区在卡内滚动。
+   900px 高实测 172px 档即如此）；空间仍不够时只压 Source 搜索卡（单行、卡内滚动兜底），Target 搜索卡不压缩（2026-12-25 用户定稿）。
    卡片间距 3px（用户定稿 2026-12-24：搜索卡→表格卡与用户模块拉齐，原 16px）；Source 表→Target 搜索卡是
-   两个区的分界，保留 16px（mb-4）。两张表的刷新钮 = 再点一次各自区内的「查询」（onSearchSource / onSearchTarget） */
+   两个区的分界，保留 16px（mb-4）。两表刷新钮已隐藏（2026-12-25 用户定稿），重查走各自检索行的「查询」 */
 .vui-analysis-page {
   display: flex;
   flex-direction: column;
@@ -599,10 +633,17 @@ async function onDownloadRuleInfo() {
   overflow: hidden;
 }
 
+/* 纵向分配（2026-12-25 用户定稿：source 调小、target 调大）——Target 卡要容纳开关行+检索行+折叠行
+   多行，永不压缩（展开「更多条件」也整卡全显）；Source 卡只有一行条件，空间不足时先压它（卡内滚动兜底） */
+.vui-analysis-page__search--target {
+  flex: 0 0 auto;
+}
+
+/* overflow-x 同开：窗口过窄时五等分行卡内横向滚动兜底（TXN 均衡页用户定稿同口径） */
 .vui-analysis-page__body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  overflow: auto;
 }
 
 /* 结果卡不描边、圆角与 FvTable 自带圆角同心（用户管理页同构，用户定稿 2026-12-24：表格在卡内的内外边距拉齐） */
@@ -620,18 +661,62 @@ async function onDownloadRuleInfo() {
   margin: 5px;
 }
 
-/* 检索条件栅格（5 格一行；Target 区 4 格） */
-.vui-analysis-grid {
+/* Target 检索行（2026-12-25 用户定稿，与 Source 行同口径）：五等分整行——开始/结束时间占第 1、2 格、
+   环境第 3 格、深度检索开关第 4 格（垂直居中）、查询钮贴第 5 格左缘；
+   轨道下限与外边距清零同 .vui-source-grid（见 fvtimer-layout-gotchas） */
+.vui-target-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px 16px;
+  grid-template-columns: repeat(5, minmax(195px, 1fr));
+  align-items: end;
+  gap: 12px 8px;
+}
+.vui-target-grid > .fv-timer,
+.vui-target-grid > .fv-text-select {
+  margin: 0;
+}
+/* 开关+查询钮整组：占第 4~5 格、贴左缘底对齐（与输入框同线），组内开关垂直居中于钮 */
+.vui-target-actions {
+  grid-column: 4 / -1;
+  justify-self: start;
+  align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.vui-target-actions > .fv-switch-wrap {
+  margin: 0;
 }
 
-/* Same X 七开关两行 */
+/* Same X 开关行（2026-12-25 用户定稿）：4 等分、每开关占一格；行 1 第 4 格=展开/收起钮（贴列左缘） */
 .vui-samex-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
   gap: 4px 16px;
+}
+.vui-samex-grid > .fv-switch-wrap {
+  margin: 0;
+}
+.vui-samex-toggle {
+  justify-self: start;
+}
+
+/* Source 检索行（2026-12-25 用户定稿，同模块 3 TXN 负载报告页口径）：
+   条件五等分（开始/结束时间占第 1、2 格）+ 查询钮尾轨跟 TID 后，一行排完；
+   align-items:end + 字段外边距清零＝底缘平齐（横排间距由 gap 单一承担）；
+   轨道下限 minmax(195px,1fr)——FvTimer 内容宽 189px，列宽不足盒会溢出格子（见 fvtimer-layout-gotchas），
+   过窄时由卡内横向滚动兜底 */
+.vui-source-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(195px, 1fr)) auto;
+  align-items: end;
+  gap: 12px 8px;
+}
+.vui-source-grid > .fv-timer,
+.vui-source-grid > .fv-text-select,
+.vui-source-grid > .fv-text-input,
+.vui-source-grid > .v-btn {
+  margin: 0;
 }
 
 /* Target 门禁：未启用整区置灰（控件各自 disabled + 卡片透明度提示 §3.1） */
